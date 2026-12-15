@@ -88,6 +88,42 @@ export class RoomStore {
       'English',
       11,
     );
+    this.createSeedRoom(
+      'r3',
+      'Midnight Chill & Gifts',
+      'Chill Chat',
+      'PUKU',
+      '🇳🇵',
+      'Nepali',
+      16,
+    );
+    this.createSeedRoom(
+      'r4',
+      'London VIP Roller Table',
+      'Roller Party',
+      'MAISIE',
+      '🇬🇧',
+      'English',
+      14,
+    );
+    this.createSeedRoom(
+      'r5',
+      'Seoul Music & Voice Hangout',
+      'Chill Chat',
+      'JIWOO',
+      '🇰🇷',
+      'Korean',
+      13,
+    );
+    this.createSeedRoom(
+      'r6',
+      'Global Gamers Co-op Lounge',
+      'New Friends',
+      'ALEX',
+      '🇺🇸',
+      'English',
+      18,
+    );
   }
 
   private createSeedRoom(
