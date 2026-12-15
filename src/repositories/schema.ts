@@ -30,6 +30,9 @@ export interface UserRecord {
   traderTier: 'bronze' | 'silver' | 'gold';
   traderStock: number;
   beansEscrow: number;
+  callEnabled: boolean;
+  voiceRate: number;
+  videoRate: number;
   dailyClaimedToday: boolean;
   welcomeBonusClaimed: boolean;
 }
@@ -74,6 +77,9 @@ export interface RawUserRow {
   trader_tier: string | null;
   trader_stock: number | null;
   beans_escrow: number | null;
+  call_enabled: number | null;
+  voice_rate: number | null;
+  video_rate: number | null;
   last_daily_claim: string | null;
   welcome_bonus_claimed: number | null;
 }
@@ -130,6 +136,9 @@ export function toUserRecord(row: RawUserRow): UserRecord {
         : 'bronze',
     traderStock: Number(row.trader_stock ?? 0),
     beansEscrow: Number(row.beans_escrow ?? 0),
+    callEnabled: (row.call_enabled ?? 0) === 1,
+    voiceRate: Number(row.voice_rate ?? 600),
+    videoRate: Number(row.video_rate ?? 1200),
     dailyClaimedToday: row.last_daily_claim === todayUtc(),
     welcomeBonusClaimed: (row.welcome_bonus_claimed ?? 0) === 1,
   };
@@ -283,6 +292,51 @@ export function initSchema(db: DatabaseSync): void {
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS direct_messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      sender_id TEXT NOT NULL,
+      receiver_id TEXT NOT NULL,
+      kind TEXT NOT NULL DEFAULT 'text',
+      body TEXT NOT NULL DEFAULT '',
+      gift_id TEXT,
+      gift_name TEXT,
+      gift_icon TEXT,
+      coins_spent INTEGER NOT NULL DEFAULT 0,
+      beans_earned REAL NOT NULL DEFAULT 0,
+      call_id TEXT,
+      call_type TEXT,
+      call_duration_sec INTEGER NOT NULL DEFAULT 0,
+      is_read INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_dm_pair ON direct_messages(sender_id, receiver_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_dm_receiver_unread ON direct_messages(receiver_id, is_read);
+
+    CREATE TABLE IF NOT EXISTS call_sessions (
+      id TEXT PRIMARY KEY,
+      caller_id TEXT NOT NULL,
+      receiver_id TEXT NOT NULL,
+      call_type TEXT NOT NULL DEFAULT 'video',
+      rate_per_min INTEGER NOT NULL DEFAULT 1200,
+      status TEXT NOT NULL DEFAULT 'ringing',
+      minutes_billed INTEGER NOT NULL DEFAULT 0,
+      total_coins INTEGER NOT NULL DEFAULT 0,
+      total_beans REAL NOT NULL DEFAULT 0,
+      hall_of_fame_coins REAL NOT NULL DEFAULT 0,
+      started_at INTEGER,
+      ended_at INTEGER,
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS hall_of_fame_pool (
+      month_key TEXT PRIMARY KEY,
+      pool_coins REAL NOT NULL DEFAULT 0,
+      total_call_coins INTEGER NOT NULL DEFAULT 0,
+      total_dm_coins INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL
+    );
   `);
 
   for (const stmt of [
@@ -308,6 +362,9 @@ export function initSchema(db: DatabaseSync): void {
     "ALTER TABLE users ADD COLUMN trader_tier TEXT NOT NULL DEFAULT 'bronze'",
     'ALTER TABLE users ADD COLUMN trader_stock INTEGER NOT NULL DEFAULT 0',
     'ALTER TABLE users ADD COLUMN beans_escrow REAL NOT NULL DEFAULT 0',
+    'ALTER TABLE users ADD COLUMN call_enabled INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE users ADD COLUMN voice_rate INTEGER NOT NULL DEFAULT 600',
+    'ALTER TABLE users ADD COLUMN video_rate INTEGER NOT NULL DEFAULT 1200',
     'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_milo_id ON users(milo_id)',
   ]) {
     try {
@@ -322,37 +379,59 @@ export function seedBotAccounts(db: DatabaseSync): void {
   const now = Date.now();
   const stmt = db.prepare(`
     INSERT OR IGNORE INTO users (
-      id, username, email, password_hash, country_flag, language,
-      level, frame, coins, beans, last_daily_claim, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+      id, username, email, password_hash, gender, country_flag, language,
+      level, frame, coins, beans, wealth_xp, charm_xp, face_verified,
+      call_enabled, voice_rate, video_rate, last_daily_claim, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, NULL, ?)
   `);
 
-  stmt.run(
-    'host_r1',
-    'ARIA',
-    'aria@roller.bot',
-    'bot-account',
-    '🇳🇵',
-    'English',
-    20,
-    'gold',
-    5000,
-    180,
-    now,
-  );
-  stmt.run(
-    'host_r2',
-    'NOVA',
-    'nova@roller.bot',
-    'bot-account',
-    '🇮🇳',
-    'English',
-    11,
-    'gold',
-    5000,
-    180,
-    now,
-  );
+  const bots: Array<
+    [string, string, string, string, string, string, number, number, number, number, number]
+  > = [
+    ['host_r1', 'ARIA', 'aria@roller.bot', 'female', '🇳🇵', 'English', 20, 12500, 48200, 1000, 2000],
+    ['host_r2', 'NOVA', 'nova@roller.bot', 'female', '🇮🇳', 'English', 11, 8200, 31500, 600, 1200],
+    ['host_r3', 'PUKU', 'puku@roller.bot', 'female', '🇳🇵', 'Nepali', 16, 9400, 41800, 1000, 2000],
+    ['host_r4', 'MAISIE', 'maisie@roller.bot', 'female', '🇬🇧', 'English', 14, 7100, 29400, 1500, 3000],
+    ['host_r5', 'JIWOO', 'jiwoo@roller.bot', 'female', '🇰🇷', 'Korean', 13, 6400, 26900, 1000, 2000],
+    ['host_r6', 'ALEX', 'alex@roller.bot', 'male', '🇺🇸', 'English', 18, 42000, 9200, 600, 1200],
+  ];
+
+  for (const [id, name, email, gender, flag, lang, level, wXp, cXp, vRate, vidRate] of bots) {
+    stmt.run(
+      id,
+      name,
+      email,
+      'bot-account',
+      gender,
+      flag,
+      lang,
+      level,
+      'gold',
+      50000,
+      Math.round(cXp / 10),
+      wXp,
+      cXp,
+      vRate,
+      vidRate,
+      now,
+    );
+  }
+
+  // Ensure existing seeded bots also have face_verified + call_enabled + gender populated
+  const patchStmt = db.prepare(`
+    UPDATE users
+    SET gender = CASE WHEN gender = '' THEN ? ELSE gender END,
+        face_verified = 1,
+        call_enabled = 1,
+        voice_rate = CASE WHEN voice_rate = 0 THEN ? ELSE voice_rate END,
+        video_rate = CASE WHEN video_rate = 0 THEN ? ELSE video_rate END,
+        wealth_xp = CASE WHEN wealth_xp = 0 THEN ? ELSE wealth_xp END,
+        charm_xp = CASE WHEN charm_xp = 0 THEN ? ELSE charm_xp END
+    WHERE id = ?
+  `);
+  for (const [id, , , gender, , , , wXp, cXp, vRate, vidRate] of bots) {
+    patchStmt.run(gender, vRate, vidRate, wXp, cXp, id);
+  }
 }
 
 export function backfillMissingMiloIds(db: DatabaseSync): void {

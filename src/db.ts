@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { BeansExchangeRepository } from './repositories/beansExchangeRepository';
+import { CallRepository } from './repositories/callRepository';
+import { DmRepository } from './repositories/dmRepository';
 import { PaymentRepository } from './repositories/paymentRepository';
 import { TraderRepository } from './repositories/traderRepository';
 import {
@@ -29,6 +31,8 @@ export class RollerDb {
   public readonly payments: PaymentRepository;
   public readonly traders: TraderRepository;
   public readonly beansExchange: BeansExchangeRepository;
+  public readonly dm: DmRepository;
+  public readonly calls: CallRepository;
 
   constructor(dbFilePath?: string) {
     const resolved =
@@ -45,6 +49,8 @@ export class RollerDb {
     this.payments = new PaymentRepository(this.db, this.wallet);
     this.traders = new TraderRepository(this.db, this.wallet);
     this.beansExchange = new BeansExchangeRepository(this.db, this.wallet);
+    this.dm = new DmRepository(this.db, this.wallet);
+    this.calls = new CallRepository(this.db, this.wallet, this.dm);
   }
 
   // ---- Auth & User Profile ----

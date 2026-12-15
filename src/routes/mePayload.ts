@@ -39,5 +39,6 @@ export function buildMePayload(
     gameHistory: db.getGameHistory(user.id, 100),
     allGameHistory: db.getAllGameHistory(50),
     moments: db.getUserMoments(user.id, 20),
+    unreadDmCount: db.dm.getTotalUnreadCount(user.id),
   };
 }

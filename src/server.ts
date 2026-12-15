@@ -10,11 +10,14 @@ import { createDefaultPaymentRegistry } from './repositories/gateways';
 import { RoomStore } from './roomStore';
 import { createAuthRouter } from './routes/authRoutes';
 import { createBeansExchangeRouter } from './routes/beansExchangeRoutes';
+import { createCallRouter } from './routes/callRoutes';
+import { createDmRouter } from './routes/dmRoutes';
 import { createPaymentRouter } from './routes/paymentRoutes';
 import { createProfileRouter } from './routes/profileRoutes';
 import { createSocialRouter } from './routes/socialRoutes';
 import { createTraderRouter } from './routes/traderRoutes';
 import { createWalletRouter } from './routes/walletRoutes';
+import { DmCallRealtimeHub } from './sockets/dmCallSocket';
 import { registerRoomSockets } from './sockets/roomSocket';
 
 interface GiftAssetManifestEntry {
@@ -118,6 +121,10 @@ httpServer.headersTimeout = 66_000;
 const io = new Server(httpServer, {
   cors: { origin: '*', methods: ['GET', 'POST'] },
 });
+
+const dmCallHub = new DmCallRealtimeHub(io, db);
+app.use(createDmRouter(db, requireAuth, dmCallHub));
+app.use(createCallRouter(db, requireAuth, dmCallHub));
 
 registerRoomSockets(io, db, store);
 
