@@ -1,0 +1,10 @@
+node_modules/
+npm-cache/
+dist/
+data/
+public/uploads/
+.env
+.env.*
+*.log
+*.apk
+.DS_Store

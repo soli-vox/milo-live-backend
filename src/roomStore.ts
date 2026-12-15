@@ -1,0 +1,815 @@
+import { RollerDb } from './db';
+import {
+  BEAN_CONVERSION_RATE,
+  DEFAULT_STARTING_COINS,
+  ELITE_LUXURY_GIFT_IDS,
+  ELITE_LUXURY_MIN_WEALTH_LEVEL,
+  HOT_POOL_FEED_RATE,
+  LUCKY_BEAN_CONVERSION_RATE,
+  LUCKY_POOL_FEED_RATE,
+  LUXURY_BEAN_CONVERSION_RATE,
+  LuxuryMomentRecord,
+  MAX_SEATS,
+  RoomStatePayload,
+  RoomSummary,
+  ServerChatMessage,
+  ServerPlayer,
+  ServerRoundResult,
+} from './types';
+
+const PALETTE = [
+  '#FBBF24',
+  '#F43F5E',
+  '#38BDF8',
+  '#10B981',
+  '#8B5CF6',
+  '#F59E0B',
+  '#14B8A6',
+  '#D946EF',
+];
+
+interface LiveRoom {
+  id: string;
+  title: string;
+  vibeTag: string;
+  countryFlag: string;
+  language: string;
+  hostLevel: number;
+  isPersistent: boolean;
+  isPlayingRoller: boolean;
+  players: ServerPlayer[];
+  messages: ServerChatMessage[];
+  msgSeq: number;
+  seatSeq: number;
+}
+
+export interface GiftEventPayload {
+  senderName: string;
+  giftId: string;
+  giftIcon: string;
+  giftName: string;
+  category: string;
+  quantity: number;
+  beansEach: number;
+  targetIds: string[];
+  targetLabel: string;
+  roomTitle: string;
+  sentAtMs: number;
+}
+
+export class RoomStore {
+  private readonly rooms = new Map<string, LiveRoom>();
+  private readonly socketToMember = new Map<
+    string,
+    { roomId: string; playerId: string }
+  >();
+  private readonly luckyMissStreak = new Map<string, number>();
+
+  constructor(private readonly db: RollerDb) {
+    this.seedDefaultRooms();
+  }
+
+  private seedDefaultRooms(): void {
+    this.createSeedRoom(
+      'r1',
+      'Friday Lucky Roller Squad',
+      'Roller Party',
+      'ARIA',
+      '🇳🇵',
+      'English',
+      20,
+    );
+    this.createSeedRoom(
+      'r2',
+      'New Friends Welcome!',
+      'New Friends',
+      'NOVA',
+      '🇮🇳',
+      'English',
+      11,
+    );
+  }
+
+  private createSeedRoom(
+    id: string,
+    title: string,
+    vibeTag: string,
+    hostName: string,
+    flag: string,
+    language: string,
+    level: number,
+  ): void {
+    const dbUser = this.db.getUserById(`host_${id}`);
+    const seatedBotSpecs: Array<[string, string, number, string, number, boolean]> = [
+      ['KAI', '#38BDF8', 85, '🇰🇷', 12, true],
+      ['LUNA', '#F43F5E', 60, '🇺🇸', 10, true],
+      ['MAX', '#10B981', 42, '🇬🇧', 9, true],
+      ['RYAN', '#8B5CF6', 28, '🇨🇦', 8, true],
+      ['SIA', '#F59E0B', 16, '🇯🇵', 7, true],
+      ['MAYA', '#14B8A6', 9, '🇦🇺', 6, true],
+      // Unseated spectators who also play Roller!
+      ['ZARA', '#D946EF', 0, '🇫🇷', 5, false],
+      ['LEO', '#38BDF8', 0, '🇩🇪', 5, false],
+      ['MILA', '#F43F5E', 0, '🇧🇷', 6, false],
+    ];
+    const players: ServerPlayer[] = [
+      {
+        id: `host_${id}`,
+        socketId: `bot_${id}`,
+        name: dbUser?.username ?? hostName,
+        colorHex: '#FBBF24',
+        coins: dbUser?.coins ?? 50000,
+        beans: dbUser?.beans ?? 180,
+        isHost: true,
+        isSeated: true,
+        camOn: true,
+        micOn: true,
+        isSpeaking: true,
+        seatOrder: 0,
+        countryFlag: dbUser?.countryFlag ?? flag,
+        level: dbUser?.level ?? level,
+        lastNet: null,
+      },
+    ];
+    seatedBotSpecs.forEach(([bName, bCol, bBeans, bFlag, bLvl, isSeated], idx) => {
+      if (bName === (dbUser?.username ?? hostName)) return;
+      players.push({
+        id: `bot_${id}_${idx + 1}`,
+        socketId: `bot_${id}_${idx + 1}`,
+        name: bName,
+        colorHex: bCol,
+        coins: 50000,
+        beans: bBeans,
+        isHost: false,
+        isSeated,
+        camOn: isSeated,
+        micOn: isSeated,
+        isSpeaking: isSeated && idx === 0,
+        seatOrder: idx + 1,
+        countryFlag: bFlag,
+        level: bLvl,
+        lastNet: null,
+      });
+    });
+
+    const room: LiveRoom = {
+      id,
+      title,
+      vibeTag,
+      countryFlag: dbUser?.countryFlag ?? flag,
+      language: dbUser?.language ?? language,
+      hostLevel: dbUser?.level ?? level,
+      isPersistent: true,
+      isPlayingRoller: true,
+      players,
+      messages: [
+        {
+          id: 1,
+          senderName: dbUser?.username ?? hostName,
+          senderColorHex: '#FBBF24',
+          text: `Welcome to ${title}! Real-time server room is live ✨`,
+          isGift: false,
+          isWin: false,
+          canGiftBigWin: false,
+        },
+      ],
+      msgSeq: 2,
+      seatSeq: players.length,
+    };
+    this.rooms.set(id, room);
+  }
+
+  public getOrderedSeats(room: LiveRoom): ServerPlayer[] {
+    const seated = room.players.filter((p) => p.isSeated);
+    const host = seated.filter((p) => p.isHost);
+    const receivers = seated
+      .filter((p) => !p.isHost)
+      .sort((a, b) => b.beans - a.beans || a.seatOrder - b.seatOrder);
+    return [...host, ...receivers].slice(0, MAX_SEATS);
+  }
+
+  public toSummary(room: LiveRoom): RoomSummary {
+    const seats = this.getOrderedSeats(room);
+    const host = seats[0] ?? room.players[0];
+    return {
+      id: room.id,
+      title: room.title,
+      vibeTag: room.vibeTag,
+      hostName: host?.name ?? 'HOST',
+      hostColorHex: host?.colorHex ?? '#FBBF24',
+      countryFlag: room.countryFlag,
+      language: room.language,
+      hostLevel: room.hostLevel,
+      onlineCount: room.players.length,
+      occupiedSeats: seats.length,
+      maxSeats: MAX_SEATS,
+      isPlayingRoller: room.isPlayingRoller,
+    };
+  }
+
+  public listRooms(): RoomSummary[] {
+    return Array.from(this.rooms.values()).map((r) => this.toSummary(r));
+  }
+
+  public getOnlineRoomByUserId(userId: string): RoomSummary | null {
+    for (const room of this.rooms.values()) {
+      if (room.players.some((p) => p.id === userId)) {
+        return this.toSummary(room);
+      }
+    }
+    return null;
+  }
+
+  public getRoomPlayers(roomId: string): ServerPlayer[] {
+    const room = this.rooms.get(roomId);
+    return room ? room.players : [];
+  }
+
+  public getRoomState(roomId: string): RoomStatePayload | null {
+    const room = this.rooms.get(roomId);
+    if (!room) return null;
+    const seats = this.getOrderedSeats(room);
+    const roomTotalBeans = Number(
+      seats.reduce((sum, p) => sum + p.beans, 0).toFixed(2),
+    );
+    return {
+      room: this.toSummary(room),
+      seats,
+      allPlayers: room.players,
+      messages: room.messages,
+      roomTotalBeans,
+    };
+  }
+
+  public getMembership(socketId: string) {
+    return this.socketToMember.get(socketId) ?? null;
+  }
+
+  public getMember(
+    socketId: string,
+  ): { roomId: string; player: ServerPlayer } | null {
+    const found = this.findMember(socketId);
+    if (!found) return null;
+    return { roomId: found.room.id, player: found.player };
+  }
+
+  public createRoom(params: {
+    socketId: string;
+    userId?: string;
+    title: string;
+    vibeTag: string;
+    hostName: string;
+    startingCoins?: number;
+    countryFlag?: string;
+    language?: string;
+  }): { roomId: string; playerId: string; state: RoomStatePayload } {
+    this.leaveRoom(params.socketId);
+
+    const dbUser = params.userId ? this.db.getUserById(params.userId) : null;
+    const id = `room_${Date.now().toString(36)}`;
+    const cleanHost =
+      dbUser?.username ??
+      (params.hostName.trim().toUpperCase().slice(0, 10) || 'HOST');
+    const cleanTitle = params.title.trim().slice(0, 28) || `${cleanHost} Party`;
+    const coins = dbUser?.coins ?? this.clampCoins(params.startingCoins);
+    const playerId = dbUser?.id ?? `u_${params.socketId.slice(0, 8)}`;
+
+    const host: ServerPlayer = {
+      id: playerId,
+      socketId: params.socketId,
+      name: cleanHost,
+      colorHex: '#FBBF24',
+      coins,
+      beans: dbUser?.beans ?? 0,
+      isHost: true,
+      isSeated: true,
+      camOn: true,
+      micOn: true,
+      isSpeaking: true,
+      seatOrder: 0,
+      countryFlag: dbUser?.countryFlag ?? params.countryFlag ?? '🇬🇧',
+      avatarUrl: dbUser?.avatarUrl ?? '',
+      level: dbUser?.level ?? 10,
+      lastNet: null,
+    };
+
+    const room: LiveRoom = {
+      id,
+      title: cleanTitle,
+      vibeTag: params.vibeTag || 'Roller Party',
+      countryFlag: host.countryFlag,
+      language: dbUser?.language ?? params.language ?? 'English',
+      hostLevel: host.level,
+      isPersistent: false,
+      isPlayingRoller: true,
+      players: [host],
+      messages: [
+        {
+          id: 1,
+          senderName: cleanHost,
+          senderColorHex: host.colorHex,
+          text: `Welcome to ${cleanTitle}! Host is live at Seat 0 👑`,
+          isGift: false,
+          isWin: false,
+          canGiftBigWin: false,
+        },
+      ],
+      msgSeq: 2,
+      seatSeq: 1,
+    };
+
+    this.rooms.set(id, room);
+    this.socketToMember.set(params.socketId, { roomId: id, playerId });
+    return { roomId: id, playerId, state: this.getRoomState(id)! };
+  }
+
+  public joinRoom(params: {
+    socketId: string;
+    userId?: string;
+    roomId: string;
+    userName: string;
+    startingCoins?: number;
+    countryFlag?: string;
+  }): {
+    roomId: string;
+    playerId: string;
+    player: ServerPlayer;
+    state: RoomStatePayload;
+  } | null {
+    const room = this.rooms.get(params.roomId);
+    if (!room) return null;
+
+    this.leaveRoom(params.socketId);
+
+    const dbUser = params.userId ? this.db.getUserById(params.userId) : null;
+    const cleanName =
+      dbUser?.username ??
+      (params.userName.trim().toUpperCase().slice(0, 10) || 'GUEST');
+    const playerId = dbUser?.id ?? `u_${params.socketId.slice(0, 8)}`;
+
+    // Deduplicate if user reconnects on another socket
+    room.players = room.players.filter((p) => p.id !== playerId);
+
+    const hasOpenSeat = this.getOrderedSeats(room).length < MAX_SEATS;
+    const seatOrder = room.seatSeq++;
+
+    const player: ServerPlayer = {
+      id: playerId,
+      socketId: params.socketId,
+      name: cleanName,
+      colorHex: PALETTE[seatOrder % PALETTE.length],
+      coins: dbUser?.coins ?? this.clampCoins(params.startingCoins),
+      beans: dbUser?.beans ?? 0,
+      isHost: false,
+      isSeated: hasOpenSeat,
+      camOn: true,
+      micOn: true,
+      isSpeaking: false,
+      seatOrder,
+      countryFlag: dbUser?.countryFlag ?? params.countryFlag ?? '🇬🇧',
+      avatarUrl: dbUser?.avatarUrl ?? '',
+      level: dbUser?.level ?? 7,
+      lastNet: null,
+    };
+
+    room.players.push(player);
+    this.socketToMember.set(params.socketId, { roomId: room.id, playerId });
+
+    this.pushMessage(room, {
+      senderName: player.name,
+      senderLevel: player.level,
+      senderColorHex: player.colorHex,
+      text: 'joined the room',
+      isJoin: true,
+    });
+
+    return {
+      roomId: room.id,
+      playerId,
+      player,
+      state: this.getRoomState(room.id)!,
+    };
+  }
+
+  public leaveRoom(
+    socketId: string,
+  ): { roomId: string; deleted: boolean } | null {
+    const member = this.socketToMember.get(socketId);
+    if (!member) return null;
+    this.socketToMember.delete(socketId);
+
+    const room = this.rooms.get(member.roomId);
+    if (!room) return null;
+
+    const leaving = room.players.find((p) => p.id === member.playerId);
+    room.players = room.players.filter((p) => p.id !== member.playerId);
+
+    if (!room.isPersistent && room.players.length === 0) {
+      this.rooms.delete(room.id);
+      return { roomId: room.id, deleted: true };
+    }
+
+    if (leaving) {
+      this.pushMessage(room, {
+        senderName: '✨ ROOM',
+        senderColorHex: '#94A3B8',
+        text: `${leaving.name} left the party.`,
+      });
+    }
+    return { roomId: room.id, deleted: false };
+  }
+
+  public updateMedia(
+    socketId: string,
+    patch: { camOn?: boolean; micOn?: boolean; isSpeaking?: boolean },
+  ): string | null {
+    const found = this.findMember(socketId);
+    if (!found) return null;
+    if (typeof patch.camOn === 'boolean') found.player.camOn = patch.camOn;
+    if (typeof patch.micOn === 'boolean') {
+      found.player.micOn = patch.micOn;
+      if (!patch.micOn) found.player.isSpeaking = false;
+    }
+    if (typeof patch.isSpeaking === 'boolean' && found.player.micOn) {
+      found.player.isSpeaking = patch.isSpeaking;
+    }
+    return found.room.id;
+  }
+
+  public setSeated(socketId: string, seated: boolean): string | null {
+    const found = this.findMember(socketId);
+    if (!found || found.player.isHost) return null;
+    if (seated && this.getOrderedSeats(found.room).length >= MAX_SEATS) {
+      return null;
+    }
+    found.player.isSeated = seated;
+    return found.room.id;
+  }
+
+  public sendChat(socketId: string, text: string): string | null {
+    const found = this.findMember(socketId);
+    const clean = text.trim().slice(0, 120);
+    if (!found || !clean) return null;
+
+    this.pushMessage(found.room, {
+      senderName: found.player.name,
+      senderLevel: found.player.level,
+      senderColorHex: found.player.colorHex,
+      text: clean,
+    });
+    return found.room.id;
+  }
+
+  public spendCoins(roomId: string, playerId: string, amount: number): boolean {
+    if (amount <= 0) return false;
+    const room = this.rooms.get(roomId);
+    const player = room?.players.find((p) => p.id === playerId);
+    if (!player || player.coins < amount) return false;
+    player.coins -= amount;
+    this.db.updateWallet(playerId, -amount, 0, 'roller_bet');
+    return true;
+  }
+
+  public creditCoins(roomId: string, playerId: string, amount: number): void {
+    if (amount <= 0) return;
+    const room = this.rooms.get(roomId);
+    const player = room?.players.find((p) => p.id === playerId);
+    if (!player) return;
+    player.coins += amount;
+    this.db.updateWallet(playerId, amount, 0, 'roller_win');
+  }
+
+  public setPlayerLastNet(
+    roomId: string,
+    playerId: string,
+    net: number | null,
+  ): void {
+    const room = this.rooms.get(roomId);
+    const player = room?.players.find((p) => p.id === playerId);
+    if (player) player.lastNet = net;
+  }
+
+  public clearAllLastNets(roomId: string): void {
+    const room = this.rooms.get(roomId);
+    if (!room) return;
+    for (const p of room.players) {
+      p.lastNet = null;
+    }
+  }
+
+  public awardCoopFeverBeans(roomId: string, beansEach: number): void {
+    const room = this.rooms.get(roomId);
+    if (!room) return;
+    for (const p of room.players) {
+      if (!p.isSeated) continue;
+      p.beans = Number((p.beans + beansEach).toFixed(2));
+      this.db.updateWallet(p.id, 0, beansEach, 'coop_fever');
+    }
+    this.pushMessage(room, {
+      senderName: '🔥 CO-OP FEVER',
+      senderColorHex: '#F43F5E',
+      text: `Room Fever 100%! Every seated friend earned +${beansEach} Beans!`,
+      isGift: true,
+    });
+  }
+
+  public addWinAnnouncement(roomId: string, result: ServerRoundResult): void {
+    const room = this.rooms.get(roomId);
+    if (!room || result.winners.length === 0) return;
+
+    if (result.winners.length > 1) {
+      const totalWon = result.winners.reduce((sum, w) => sum + w.won, 0);
+      this.pushMessage(room, {
+        senderName: `🎉 Roller #${result.winningNumber}`,
+        senderLevel: 0,
+        senderColorHex: '#FBBF24',
+        text: `Congrats! ${result.winners.length} winners won ${totalWon.toLocaleString()} [COIN]`,
+        coinAmount: totalWon,
+        isWin: true,
+        canGiftBigWin: false,
+      });
+    }
+
+    const top = result.winners[0];
+    const matched = room.players.find((p) => p.id === top.playerId);
+    this.pushMessage(room, {
+      senderName: top.name,
+      senderLevel: matched?.level ?? 5,
+      senderColorHex: matched?.colorHex ?? '#FBBF24',
+      text: `Won ${top.won.toLocaleString()} [COIN]`,
+      coinAmount: top.won,
+      isWin: true,
+      canGiftBigWin: false,
+    });
+  }
+
+  public recordRoundHistory(entry: {
+    userId: string;
+    playerName: string;
+    roomId: string;
+    round: number;
+    picks: string;
+    digits: [number, number, number];
+    winningNumber: number;
+    spent: number;
+    returned: number;
+    net: number;
+  }): void {
+    this.db.recordGameHistory(entry);
+  }
+
+  public sendGift(
+    socketId: string,
+    params: {
+      giftId?: string;
+      giftIcon: string;
+      giftName: string;
+      category?: string;
+      unitCost: number;
+      quantity: number;
+      targetIds: string[];
+    },
+  ): {
+    roomId: string;
+    flight: GiftEventPayload;
+    cashbackCoins: number;
+    cashbackMultiplier: number;
+    capturedMoment?: LuxuryMomentRecord;
+  } | null {
+    const found = this.findMember(socketId);
+    if (!found) return null;
+
+    const category = params.category ?? 'Hot';
+    const isCoinGift = params.giftId === 'coin_gift' || category === 'Coin';
+    const isLucky = category === 'Lucky';
+    const isLuxury = category === 'Luxury';
+
+    // Enforce Wealth Lv >= 6 for elite Luxury gifts on the server
+    if (params.giftId && ELITE_LUXURY_GIFT_IDS.has(params.giftId)) {
+      const dbUser = this.db.getUserById(found.player.id);
+      const wealthLevel = dbUser
+        ? Math.max(1, Math.floor(Math.sqrt((dbUser.wealthXp ?? 0) / 500)) + 1)
+        : 1;
+      if (wealthLevel < ELITE_LUXURY_MIN_WEALTH_LEVEL) {
+        return null;
+      }
+    }
+
+    const qty =
+      isLuxury || isCoinGift
+        ? 1
+        : Math.max(1, Math.min(99, Math.floor(params.quantity || 1)));
+    const cost = Math.max(1, Math.floor(params.unitCost || 0));
+    const recipients = found.room.players.filter(
+      (p) =>
+        p.isSeated &&
+        params.targetIds.includes(p.id) &&
+        p.id !== found.player.id,
+    );
+
+    const totalCost = cost * qty * recipients.length;
+    if (recipients.length === 0 || found.player.coins < totalCost) {
+      return null;
+    }
+
+    found.player.coins -= totalCost;
+    this.db.updateWallet(found.player.id, -totalCost, 0, 'gift_sent');
+
+    const beanRate = isLuxury
+      ? LUXURY_BEAN_CONVERSION_RATE
+      : isLucky
+      ? LUCKY_BEAN_CONVERSION_RATE
+      : BEAN_CONVERSION_RATE;
+    const beansEach = Number((cost * beanRate * qty).toFixed(2));
+    for (const r of recipients) {
+      r.beans = Number((r.beans + beansEach).toFixed(2));
+      this.db.updateWallet(r.id, 0, beansEach, 'gift_received');
+    }
+
+    // Updated Splits: Coin Gift (40%B / 0%Pool / 60%Owner), Hot (40%B / 30%Pool / 30%Owner),
+    // Lucky (20%B / 60%Pool / 20%Owner), Luxury (70%B / 30%Owner).
+    // Independent roll per recipient + anti-cold-streak pity floor for much better return chances!
+    let cashbackCoins = 0;
+    let maxMult = 0;
+    if (!isLuxury && !isCoinGift) {
+      const perSpend = cost * qty;
+      const poolRate = isLucky ? LUCKY_POOL_FEED_RATE : HOT_POOL_FEED_RATE;
+
+      for (let i = 0; i < recipients.length; i++) {
+        const poolAfterFeed = this.db.adjustLuckyPool(perSpend * poolRate);
+        const streak = this.luckyMissStreak.get(found.player.id) ?? 0;
+        let mult = this.rollCashbackMultiplier(isLucky, cost);
+        if (isLucky && mult == 0 && streak >= 2 && poolAfterFeed >= perSpend * 0.25) {
+          mult = 0.25; // Anti-cold-streak pity return
+        }
+        const hit = Math.min(
+          Math.floor(perSpend * mult),
+          Math.floor(poolAfterFeed),
+        );
+        if (hit > 0) {
+          this.db.adjustLuckyPool(-hit);
+          cashbackCoins += hit;
+          if (mult > maxMult) maxMult = mult;
+          this.luckyMissStreak.set(found.player.id, 0);
+        } else if (isLucky) {
+          this.luckyMissStreak.set(found.player.id, streak + 1);
+        }
+      }
+
+      if (cashbackCoins > 0) {
+        found.player.coins += cashbackCoins;
+        this.db.updateWallet(found.player.id, cashbackCoins, 0, 'gift_cashback');
+      }
+    }
+
+    const sentAtMs = Date.now();
+    let capturedMoment: LuxuryMomentRecord | undefined;
+    if (isLuxury) {
+      for (const r of recipients) {
+        const rec = this.db.recordLuxuryMoment({
+          userId: r.id,
+          senderName: found.player.name,
+          receiverName: r.name,
+          giftId: params.giftId ?? 'gift',
+          giftName: params.giftName,
+          giftIcon: params.giftIcon,
+          beansEarned: beansEach,
+          roomTitle: found.room.title,
+          sentAtMs,
+        });
+        if (!capturedMoment) capturedMoment = rec;
+      }
+    }
+
+    const targetLabel =
+      recipients.length > 1 ? `ALL (${recipients.length})` : recipients[0].name;
+
+    if (cashbackCoins > 0) {
+      this.pushMessage(found.room, {
+        senderName: found.player.name,
+        senderLevel: found.player.level,
+        senderColorHex: found.player.colorHex,
+        text: `sent ${qty}× ${params.giftName} and won ${cashbackCoins.toLocaleString()} [COIN]`,
+        coinAmount: cashbackCoins,
+        isGift: true,
+      });
+    } else {
+      this.pushMessage(found.room, {
+        senderName: found.player.name,
+        senderLevel: found.player.level,
+        senderColorHex: found.player.colorHex,
+        text: isCoinGift
+          ? `sent ${cost.toLocaleString()} [COIN] gift to ${targetLabel}`
+          : isLuxury
+          ? `sent ${params.giftName} to ${targetLabel} ${params.giftIcon}`
+          : `sent ${qty}× ${params.giftName} to ${targetLabel} ${params.giftIcon}`,
+        coinAmount: isCoinGift ? cost : undefined,
+        isGift: true,
+      });
+    }
+
+    return {
+      roomId: found.room.id,
+      flight: {
+        senderName: found.player.name,
+        giftId: params.giftId ?? 'gift',
+        giftIcon: params.giftIcon,
+        giftName: params.giftName,
+        category,
+        quantity: qty,
+        beansEach,
+        targetIds: recipients.map((r) => r.id),
+        targetLabel,
+        roomTitle: found.room.title,
+        sentAtMs,
+      },
+      cashbackCoins,
+      cashbackMultiplier: cashbackCoins > 0 ? maxMult : 0,
+      capturedMoment,
+    };
+  }
+
+  private rollCashbackMultiplier(isLucky: boolean, unitCost: number): number {
+    const r = Math.random();
+    if (!isLucky) {
+      // Hot (30% pool feed): higher hit chance (45%) for frequent small returns
+      if (r < 0.55) return 0;
+      if (r < 0.80) return 0.3;
+      if (r < 0.94) return 0.6;
+      return 1.2;
+    }
+    if (unitCost >= 80) {
+      if (r < 0.28) return 0;
+      if (r < 0.56) return 0.3;
+      if (r < 0.78) return 0.6;
+      if (r < 0.91) return 1.2;
+      if (r < 0.97) return 2.5;
+      return 5.0;
+    }
+    if (r < 0.25) return 0;
+    if (r < 0.52) return 0.3;
+    if (r < 0.74) return 0.6;
+    if (r < 0.88) return 1.2;
+    if (r < 0.95) return 2.5;
+    if (r < 0.985) return 5.0;
+    if (r < 0.997) return 10.0;
+    return 25.0;
+  }
+
+  public refillCoins(
+    socketId: string,
+    amount = DEFAULT_STARTING_COINS,
+  ): string | null {
+    const found = this.findMember(socketId);
+    if (!found) return null;
+    const safeAmt = Math.max(100, Math.min(10_000_000, Math.floor(amount)));
+    found.player.coins += safeAmt;
+    this.db.updateWallet(found.player.id, safeAmt, 0, 'wallet_refill');
+    return found.room.id;
+  }
+
+  private findMember(socketId: string) {
+    const ref = this.socketToMember.get(socketId);
+    if (!ref) return null;
+    const room = this.rooms.get(ref.roomId);
+    const player = room?.players.find((p) => p.id === ref.playerId);
+    if (!room || !player) return null;
+    return { room, player };
+  }
+
+  private pushMessage(
+    room: LiveRoom,
+    msg: {
+      senderName: string;
+      senderLevel?: number;
+      senderColorHex: string;
+      text: string;
+      coinAmount?: number;
+      isGift?: boolean;
+      isWin?: boolean;
+      isJoin?: boolean;
+      canGiftBigWin?: boolean;
+    },
+  ): void {
+    room.messages.push({
+      id: room.msgSeq++,
+      senderName: msg.senderName,
+      senderLevel: msg.senderLevel,
+      senderColorHex: msg.senderColorHex,
+      text: msg.text,
+      coinAmount: msg.coinAmount,
+      isGift: msg.isGift ?? false,
+      isWin: msg.isWin ?? false,
+      isJoin: msg.isJoin ?? false,
+      canGiftBigWin: msg.canGiftBigWin ?? false,
+    });
+    if (room.messages.length > 50) room.messages.shift();
+  }
+
+  private clampCoins(coins?: number): number {
+    if (typeof coins !== 'number' || !Number.isFinite(coins)) {
+      return DEFAULT_STARTING_COINS;
+    }
+    return Math.max(50, Math.min(100_000_000, Math.floor(coins)));
+  }
+}
