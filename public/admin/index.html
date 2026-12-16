@@ -3,93 +3,373 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Milo Live — Gyanii InfoTech Admin Control Panel</title>
+<title>Milo Live — Gyanii InfoTech Admin Console</title>
 <style>
+  :root {
+    --bg: #080512;
+    --surface: #130E26;
+    --surface2: #1B1536;
+    --border: rgba(255,255,255,0.10);
+    --border-hi: rgba(139,92,246,0.45);
+    --violet: #8B5CF6;
+    --magenta: #EC4899;
+    --gold: #FBBF24;
+    --gold-hi: #FEF08A;
+    --emerald: #10B981;
+    --rose: #F43F5E;
+    --sky: #38BDF8;
+    --text: #F8FAFC;
+    --muted: #94A3B8;
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: 'Segoe UI', system-ui, sans-serif; background: #0B0816; color: #F8FAFC; }
-  header { background: linear-gradient(135deg, #1E1B4B, #4C1D95); padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; }
-  header h1 { margin: 0; font-size: 18px; color: #FEF08A; }
-  header span { font-size: 12px; color: #CBD5E1; }
-  .wrap { max-width: 1120px; margin: 20px auto; padding: 0 16px 40px; }
-  .auth-box { max-width: 420px; margin: 60px auto; background: #151127; border: 1px solid #334155; border-radius: 16px; padding: 24px; }
-  .auth-box input { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid #475569; background: #0F172A; color: #fff; margin: 10px 0 14px; }
-  .btn { background: linear-gradient(135deg, #8B5CF6, #F43F5E); color: #fff; border: none; padding: 9px 16px; border-radius: 10px; font-weight: 700; cursor: pointer; }
-  .btn-ok { background: #10B981; padding: 5px 10px; font-size: 12px; }
-  .btn-no { background: #F43F5E; padding: 5px 10px; font-size: 12px; }
-  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 20px; }
-  .card { background: #151127; border: 1px solid #2D264B; border-radius: 14px; padding: 14px; }
-  .kpi-label { font-size: 11px; text-transform: uppercase; color: #94A3B8; font-weight: 700; }
-  .kpi-val { font-size: 22px; font-weight: 900; color: #FEF08A; margin-top: 4px; }
-  h2 { font-size: 15px; color: #E2E8F0; margin: 18px 0 10px; }
-  table { width: 100%; border-collapse: collapse; background: #151127; border-radius: 12px; overflow: hidden; font-size: 13px; }
-  th { background: #1E1B4B; color: #FEF08A; text-align: left; padding: 9px 10px; }
-  td { padding: 8px 10px; border-top: 1px solid #262040; }
-  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-  @media (max-width: 780px) { .grid-2 { grid-template-columns: 1fr; } }
+  body {
+    margin: 0;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background: radial-gradient(circle at 12% 0%, #261052 0%, var(--bg) 52%);
+    color: var(--text);
+    min-height: 100vh;
+  }
+  /* Login View */
+  .login-wrap {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+  .login-card {
+    width: 100%;
+    max-width: 420px;
+    background: rgba(19, 14, 38, 0.92);
+    border: 1px solid var(--border-hi);
+    border-radius: 24px;
+    padding: 28px;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.6), 0 0 40px rgba(139,92,246,0.18);
+  }
+  .brand-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: rgba(251,191,36,0.14);
+    border: 1px solid rgba(251,191,36,0.4);
+    color: var(--gold-hi);
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+  }
+  .login-card h1 { margin: 14px 0 6px; font-size: 24px; }
+  .login-card p { margin: 0 0 18px; font-size: 13px; color: var(--muted); line-height: 1.5; }
+  /* App Shell */
+  .app-shell { display: none; min-height: 100vh; }
+  .sidebar {
+    width: 246px;
+    background: rgba(15, 11, 31, 0.96);
+    border-right: 1px solid var(--border);
+    padding: 20px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    position: fixed;
+    top: 0; bottom: 0; left: 0;
+  }
+  .sb-logo { padding: 4px 10px 16px; border-bottom: 1px solid var(--border); margin-bottom: 10px; }
+  .sb-logo h2 {
+    margin: 0; font-size: 18px;
+    background: linear-gradient(90deg, var(--gold-hi), #fff, #F9A8D4);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .sb-logo span { font-size: 11px; color: var(--muted); }
+  .nav-btn {
+    display: flex; align-items: center; gap: 10px;
+    width: 100%; border: 1px solid transparent; background: transparent;
+    color: var(--muted); font-size: 13.5px; font-weight: 700;
+    padding: 11px 12px; border-radius: 12px; cursor: pointer; text-align: left;
+    transition: all 0.16s ease;
+  }
+  .nav-btn:hover { background: rgba(255,255,255,0.05); color: #fff; }
+  .nav-btn.active {
+    background: linear-gradient(135deg, rgba(139,92,246,0.28), rgba(236,72,153,0.22));
+    border-color: var(--border-hi);
+    color: var(--gold-hi);
+  }
+  .sb-footer { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--border); }
+  .main { margin-left: 246px; padding: 22px 26px 48px; max-width: 1280px; }
+  .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; gap: 12px; flex-wrap: wrap; }
+  .topbar h1 { margin: 0; font-size: 22px; font-weight: 900; }
+  .topbar-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  /* Cards & Controls */
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 12px; margin-bottom: 20px; }
+  .card {
+    background: rgba(19, 14, 38, 0.88);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 16px;
+    box-shadow: 0 10px 28px rgba(0,0,0,0.28);
+  }
+  .kpi-label { font-size: 11px; text-transform: uppercase; color: var(--muted); font-weight: 800; letter-spacing: 0.5px; }
+  .kpi-val { font-size: 23px; font-weight: 900; color: var(--gold-hi); margin-top: 6px; }
+  .kpi-sub { font-size: 11px; color: var(--emerald); margin-top: 3px; font-weight: 700; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .section { display: none; }
+  .section.active { display: block; }
+  input, select {
+    width: 100%; padding: 11px 13px; border-radius: 12px;
+    border: 1px solid rgba(255,255,255,0.14); background: #0C081A;
+    color: #fff; font-size: 13.5px; outline: none;
+  }
+  input:focus, select:focus { border-color: var(--magenta); }
+  .btn {
+    background: linear-gradient(135deg, var(--violet), var(--magenta));
+    color: #fff; border: none; padding: 10px 16px; border-radius: 12px;
+    font-weight: 800; font-size: 13px; cursor: pointer;
+    box-shadow: 0 6px 18px rgba(236,72,153,0.3);
+  }
+  .btn:hover { opacity: 0.94; }
+  .btn-ghost { background: rgba(255,255,255,0.06); border: 1px solid var(--border); box-shadow: none; }
+  .btn-ok { background: var(--emerald); box-shadow: none; padding: 6px 11px; font-size: 12px; }
+  .btn-no { background: var(--rose); box-shadow: none; padding: 6px 11px; font-size: 12px; }
+  .btn-gold { background: linear-gradient(135deg, #F59E0B, #D97706); color: #0B0718; box-shadow: none; }
+  .preset-row { display: flex; flex-wrap: wrap; gap: 7px; margin: 10px 0 12px; }
+  .preset-chip {
+    background: rgba(251,191,36,0.12); border: 1px solid rgba(251,191,36,0.4);
+    color: var(--gold-hi); padding: 6px 11px; border-radius: 999px;
+    font-size: 12px; font-weight: 800; cursor: pointer;
+  }
+  .preset-chip:hover { background: rgba(251,191,36,0.26); }
+  .seg-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+  .seg-btn {
+    padding: 10px; border-radius: 12px; border: 1px solid var(--border);
+    background: #0C081A; color: var(--muted); font-weight: 800; cursor: pointer;
+  }
+  .seg-btn.active {
+    background: linear-gradient(135deg, rgba(139,92,246,0.3), rgba(236,72,153,0.25));
+    border-color: var(--gold); color: var(--gold-hi);
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; padding: 9px 10px; color: var(--gold-hi); font-size: 11.5px; text-transform: uppercase; border-bottom: 1px solid var(--border); }
+  td { padding: 9px 10px; border-bottom: 1px solid rgba(255,255,255,0.06); }
+  tr:hover td { background: rgba(255,255,255,0.025); }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; }
+  .b-ok { background: rgba(16,185,129,0.18); color: #6EE7B7; border: 1px solid rgba(16,185,129,0.45); }
+  .b-gold { background: rgba(251,191,36,0.18); color: var(--gold-hi); border: 1px solid rgba(251,191,36,0.45); }
+  .b-muted { background: rgba(148,163,184,0.14); color: var(--muted); }
+  .user-hero {
+    display: flex; align-items: center; gap: 14px; padding: 14px;
+    background: rgba(139,92,246,0.12); border: 1px solid var(--border-hi);
+    border-radius: 14px; margin-bottom: 14px; flex-wrap: wrap;
+  }
+  .avatar-circle {
+    width: 48px; height: 48px; border-radius: 50%;
+    background: linear-gradient(135deg, var(--violet), var(--magenta));
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 900; font-size: 18px; color: #fff;
+  }
+  .toast {
+    position: fixed; top: 18px; right: 20px; z-index: 999;
+    padding: 12px 18px; border-radius: 14px; font-size: 13px; font-weight: 800;
+    background: #052E16; border: 1.5px solid var(--emerald); color: #fff;
+    box-shadow: 0 12px 30px rgba(0,0,0,0.5); display: none;
+  }
+  .toast.err { background: #4C0519; border-color: var(--rose); }
+  @media (max-width: 860px) {
+    .sidebar { position: static; width: 100%; flex-direction: row; flex-wrap: wrap; border-right: none; border-bottom: 1px solid var(--border); }
+    .sb-logo, .sb-footer { width: 100%; }
+    .nav-btn { width: auto; }
+    .main { margin-left: 0; padding: 16px; }
+    .grid-2 { grid-template-columns: 1fr; }
+  }
 </style>
 </head>
 <body>
-<header>
-  <div>
-    <h1>👑 Milo Live — Web Admin Control Panel</h1>
-    <span>Gyanii InfoTech • Real-Time Economy, Traders &amp; Monthly Hall of Fame</span>
-  </div>
-  <button class="btn" id="refreshBtn" style="display:none" onclick="loadOverview()">↻ Refresh</button>
-</header>
 
-<div class="wrap">
-  <div id="loginView" class="auth-box">
-    <h2 style="margin-top:0">Admin Sign In</h2>
-    <p style="font-size:12px;color:#94A3B8">Enter your Gyanii InfoTech Admin Secret Key (default: <code>gyanii-admin-2026</code>, configurable via Render <code>ADMIN_SECRET</code> env var).</p>
-    <input type="password" id="secretInput" placeholder="Admin Secret Key" />
-    <button class="btn" style="width:100%" onclick="signIn()">Unlock Admin Panel</button>
+<div id="toast" class="toast"></div>
+
+<!-- LOGIN VIEW -->
+<div id="loginView" class="login-wrap">
+  <div class="login-card">
+    <span class="brand-pill">👑 Gyanii InfoTech</span>
+    <h1>Milo Live Admin Console</h1>
+    <p>Enter your Admin Secret Key to manage Users, Credit Coins &amp; Trader Wholesale Stock, Approve Traders, and monitor the Monthly Hall of Fame.</p>
+    <input type="password" id="secretInput" placeholder="Admin Secret Key (e.g. gyanii-admin-2026)" onkeydown="if(event.key==='Enter')signIn()" />
+    <div style="height:12px"></div>
+    <button class="btn" style="width:100%" onclick="signIn()">Unlock Admin Console</button>
     <p id="loginErr" style="color:#FDA4AF;font-size:12px;margin-top:10px"></p>
   </div>
+</div>
 
-  <div id="dashView" style="display:none">
-    <div class="kpis" id="kpiGrid"></div>
+<!-- DASHBOARD SHELL -->
+<div id="appShell" class="app-shell">
+  <aside class="sidebar">
+    <div class="sb-logo">
+      <h2>👑 Milo Live</h2>
+      <span>Gyanii InfoTech Admin</span>
+    </div>
+    <button class="nav-btn active" onclick="switchTab('overview', this)">📊 Overview</button>
+    <button class="nav-btn" onclick="switchTab('desk', this)">💎 Coin &amp; Trader Desk</button>
+    <button class="nav-btn" onclick="switchTab('users', this)">👥 Users Directory</button>
+    <button class="nav-btn" onclick="switchTab('traders', this)">🛡️ Traders &amp; Wholesale</button>
+    <button class="nav-btn" onclick="switchTab('hof', this)">🏆 Hall of Fame &amp; Rooms</button>
+    <div class="sb-footer">
+      <button class="btn btn-ghost" style="width:100%" onclick="signOut()">Sign Out</button>
+    </div>
+  </aside>
 
-    <div class="grid-2">
-      <div class="card">
-        <h2>📋 Pending Trader Applications</h2>
-        <div id="appsBox"></div>
+  <main class="main">
+    <div class="topbar">
+      <div>
+        <h1 id="pageTitle">Executive Overview</h1>
+        <div class="topbar-sub" id="uptimeLabel">Connected to milo-live-backend</div>
       </div>
-      <div class="card">
-        <h2>💎 Pending Binance Wholesale Orders</h2>
-        <div id="wholesaleBox"></div>
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-gold" onclick="switchTab('desk', document.querySelectorAll('.nav-btn')[1])">+ Credit Coins / Trader Stock</button>
+        <button class="btn btn-ghost" onclick="loadAll()">↻ Refresh</button>
       </div>
     </div>
 
-    <div class="grid-2" style="margin-top:14px">
-      <div class="card">
-        <h2>👑 Monthly Hall of Fame — Charm Queens (Verified)</h2>
-        <div id="queensBox"></div>
+    <!-- TAB 1: OVERVIEW -->
+    <section id="sec-overview" class="section active">
+      <div class="kpis" id="kpiGrid"></div>
+      <div class="grid-2">
+        <div class="card">
+          <h3 style="margin-top:0">🧾 Recent Admin &amp; Trader Coin Ledger</h3>
+          <div id="recentLedgerBox"></div>
+        </div>
+        <div class="card">
+          <h3 style="margin-top:0">🎉 Active Live &amp; Party Rooms</h3>
+          <div id="overviewRoomsBox"></div>
+        </div>
       </div>
-      <div class="card">
-        <h2>💎 Monthly Hall of Fame — Wealth Kings (Verified)</h2>
-        <div id="kingsBox"></div>
-      </div>
-    </div>
+    </section>
 
-    <div class="card" style="margin-top:14px">
-      <h2>🎉 Active Party Rooms</h2>
-      <div id="roomsBox"></div>
-    </div>
-  </div>
+    <!-- TAB 2: COIN & TRADER DESK -->
+    <section id="sec-desk" class="section">
+      <div class="grid-2">
+        <div class="card">
+          <h3 style="margin-top:0">🔍 1. Lookup User or Trader by Milo ID</h3>
+          <div style="display:flex;gap:8px">
+            <input id="lookupInput" placeholder="Enter 8-digit Milo ID, Username, Email or Phone" onkeydown="if(event.key==='Enter')lookupUser()" />
+            <button class="btn" style="white-space:nowrap" onclick="lookupUser()">Lookup</button>
+          </div>
+          <div id="userResultBox" style="margin-top:14px">
+            <p style="color:var(--muted);font-size:12.5px">Search any user by Milo ID (e.g. <code>50422455</code>) or pick a user from the <strong>Users Directory</strong> tab to credit Coins or Trader Stock.</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-top:0">💎 2. Credit Coins / Trade with Trader</h3>
+          <div class="seg-row">
+            <button id="segCoins" class="seg-btn active" onclick="setCreditTarget('coins')">🪙 Credit Player Coins</button>
+            <button id="segStock" class="seg-btn" onclick="setCreditTarget('trader_stock')">📦 Credit Trader Stock</button>
+          </div>
+          <label style="font-size:11.5px;color:var(--muted);font-weight:700">Target Milo ID / Username</label>
+          <input id="creditIdInput" placeholder="e.g. 50422455" style="margin:6px 0 10px" />
+
+          <label style="font-size:11.5px;color:var(--muted);font-weight:700">Coin Amount</label>
+          <input id="creditAmtInput" type="number" placeholder="e.g. 100000" style="margin:6px 0 4px" />
+          <div class="preset-row">
+            <button class="preset-chip" onclick="setAmt(25000)">+25K</button>
+            <button class="preset-chip" onclick="setAmt(50000)">+50K</button>
+            <button class="preset-chip" onclick="setAmt(100000)">+100K</button>
+            <button class="preset-chip" onclick="setAmt(500000)">+500K</button>
+            <button class="preset-chip" onclick="setAmt(1000000)">+1M</button>
+            <button class="preset-chip" onclick="setAmt(5000000)">+5M</button>
+          </div>
+
+          <label style="font-size:11.5px;color:var(--muted);font-weight:700">Reference / Binance TX Note (Optional)</label>
+          <input id="creditNoteInput" placeholder="e.g. Binance USDT #TX88291" style="margin:6px 0 14px" />
+
+          <button class="btn" style="width:100%" onclick="submitCredit()">⚡ Confirm &amp; Credit Now</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: USERS DIRECTORY -->
+    <section id="sec-users" class="section">
+      <div class="card">
+        <div style="display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap">
+          <input id="userSearchInput" style="max-width:380px" placeholder="Search Milo ID, username, email or phone..." oninput="loadUsers()" />
+          <button class="btn btn-ghost" onclick="loadUsers()">Search</button>
+        </div>
+        <div style="overflow-x:auto" id="usersTableBox"></div>
+      </div>
+    </section>
+
+    <!-- TAB 4: TRADERS & WHOLESALE -->
+    <section id="sec-traders" class="section">
+      <div class="grid-2">
+        <div class="card">
+          <h3 style="margin-top:0">📋 Pending Trader Applications</h3>
+          <div id="appsBox"></div>
+        </div>
+        <div class="card">
+          <h3 style="margin-top:0">📦 Pending Binance Wholesale Stock Orders</h3>
+          <div id="wholesaleBox"></div>
+        </div>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <h3 style="margin-top:0">✅ Verified Traders</h3>
+        <div id="verifiedTradersBox"></div>
+      </div>
+    </section>
+
+    <!-- TAB 5: HALL OF FAME & ROOMS -->
+    <section id="sec-hof" class="section">
+      <div class="grid-2">
+        <div class="card">
+          <h3 style="margin-top:0">👑 Monthly Charm Queens (Verified Only)</h3>
+          <div id="queensBox"></div>
+        </div>
+        <div class="card">
+          <h3 style="margin-top:0">💎 Monthly Wealth Kings (Verified Only)</h3>
+          <div id="kingsBox"></div>
+        </div>
+      </div>
+    </section>
+  </main>
 </div>
 
 <script>
 let ADMIN_KEY = sessionStorage.getItem('milo_admin_key') || '';
-if (ADMIN_KEY) { loadOverview(); }
+let CREDIT_TARGET = 'coins';
 
-async function signIn() {
-  ADMIN_KEY = document.getElementById('secretInput').value.trim();
-  const ok = await loadOverview();
-  if (ok) {
-    sessionStorage.setItem('milo_admin_key', ADMIN_KEY);
-  } else {
-    document.getElementById('loginErr').textContent = 'Invalid Admin Secret Key.';
-  }
+if (ADMIN_KEY) { loadAll(); }
+
+function toast(msg, isErr = false) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = 'toast' + (isErr ? ' err' : '');
+  el.style.display = 'block';
+  clearTimeout(window._tTimer);
+  window._tTimer = setTimeout(() => { el.style.display = 'none'; }, 3200);
+}
+
+function switchTab(id, btn) {
+  document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('sec-' + id).classList.add('active');
+  if (btn) btn.classList.add('active');
+  const titles = {
+    overview: 'Executive Overview',
+    desk: 'Coin & Trader Stock Desk',
+    users: 'Users Directory',
+    traders: 'Verified Traders & Binance Wholesale',
+    hof: 'Monthly Hall of Fame (15% Pool)',
+  };
+  document.getElementById('pageTitle').textContent = titles[id] || 'Admin Console';
+  if (id === 'users') loadUsers();
+}
+
+function setCreditTarget(t) {
+  CREDIT_TARGET = t;
+  document.getElementById('segCoins').classList.toggle('active', t === 'coins');
+  document.getElementById('segStock').classList.toggle('active', t === 'trader_stock');
+}
+
+function setAmt(val) {
+  document.getElementById('creditAmtInput').value = val;
 }
 
 async function api(path, method = 'GET', body = null) {
@@ -101,61 +381,189 @@ async function api(path, method = 'GET', body = null) {
   return res.json();
 }
 
-async function loadOverview() {
+async function signIn() {
+  ADMIN_KEY = document.getElementById('secretInput').value.trim();
+  const ok = await loadAll();
+  if (ok) {
+    sessionStorage.setItem('milo_admin_key', ADMIN_KEY);
+  } else {
+    document.getElementById('loginErr').textContent = 'Invalid Admin Secret Key.';
+  }
+}
+
+function signOut() {
+  sessionStorage.removeItem('milo_admin_key');
+  ADMIN_KEY = '';
+  document.getElementById('appShell').style.display = 'none';
+  document.getElementById('loginView').style.display = 'flex';
+}
+
+async function loadAll() {
   const data = await api('/admin/api/overview');
   if (!data.ok) return false;
   document.getElementById('loginView').style.display = 'none';
-  document.getElementById('dashView').style.display = 'block';
-  document.getElementById('refreshBtn').style.display = 'inline-block';
+  document.getElementById('appShell').style.display = 'block';
+  document.getElementById('uptimeLabel').textContent = `Live • Uptime ${Math.floor(data.uptimeSec / 60)}m • Month ${data.hallOfFame.monthKey}`;
 
   const k = data.kpis;
   document.getElementById('kpiGrid').innerHTML = [
-    ['Active Rooms', k.activeRooms],
-    ['Online Players', k.onlinePlayers],
-    ['Lucky Pool (Coins)', k.luckyPoolCoins.toLocaleString()],
-    ['Hall of Fame 15% Pool', k.hallOfFamePoolCoins.toLocaleString()],
-    ['Call Coins (Month)', k.totalCallCoinsMonth.toLocaleString()],
-    ['Verified Traders', k.verifiedTradersCount],
-  ].map(([l, v]) => `<div class="card"><div class="kpi-label">${l}</div><div class="kpi-val">${v}</div></div>`).join('');
+    ['Total Users', k.totalUsers.toLocaleString(), `${k.verifiedUsers} Face Verified`],
+    ['Coins in Circulation', k.totalCoinsInCirculation.toLocaleString(), `Trader Stock: ${k.totalTraderStock.toLocaleString()}`],
+    ['Beans Liability', k.totalBeansLiability.toLocaleString(), '100K Beans = NPR 1,000'],
+    ['Hall of Fame 15% Pool', k.hallOfFamePoolCoins.toLocaleString(), `Calls: ${k.totalCallCoinsMonth.toLocaleString()}c`],
+    ['Lucky Return Pool', k.luckyPoolCoins.toLocaleString(), 'Self-funded reserve'],
+    ['Active Rooms / Traders', `${k.activeRooms} Rooms`, `${k.verifiedTradersCount} Verified Traders`],
+  ].map(([l, v, sub]) => `<div class="card"><div class="kpi-label">${l}</div><div class="kpi-val">${v}</div><div class="kpi-sub">${sub}</div></div>`).join('');
+
+  document.getElementById('recentLedgerBox').innerHTML = data.recentLedger.length === 0
+    ? '<p style="color:var(--muted);font-size:12px">No admin or trader coin transactions yet.</p>'
+    : `<table><tr><th>User (Milo ID)</th><th>Coins</th><th>Reason</th></tr>${data.recentLedger.slice(0, 12).map(l =>
+        `<tr><td>${l.username} <span class="badge b-muted">${l.miloId}</span></td><td style="color:var(--gold-hi);font-weight:800">${l.deltaCoins >= 0 ? '+' : ''}${l.deltaCoins.toLocaleString()}</td><td style="font-size:11.5px;color:var(--muted)">${l.reason}</td></tr>`).join('')}</table>`;
+
+  document.getElementById('overviewRoomsBox').innerHTML =
+    `<table><tr><th>Room</th><th>Host</th><th>Seats</th><th>Online</th></tr>${data.rooms.map(r =>
+      `<tr><td>${r.title}</td><td>${r.countryFlag} ${r.hostName}</td><td>${r.occupiedSeats}/${r.maxSeats}</td><td>${r.onlineCount}</td></tr>`).join('')}</table>`;
 
   document.getElementById('appsBox').innerHTML = data.pendingApps.length === 0
-    ? '<p style="color:#94A3B8;font-size:12px">No pending applications.</p>'
-    : `<table><tr><th>User</th><th>Country</th><th>Action</th></tr>${data.pendingApps.map(a =>
-        `<tr><td>${a.username} (${a.miloId})</td><td>${a.countryCode}</td><td>
-          <button class="btn btn-ok" onclick="reviewTrader('${a.id}', true)">Approve</button>
-          <button class="btn btn-no" onclick="reviewTrader('${a.id}', false)">Reject</button>
+    ? '<p style="color:var(--muted);font-size:12px">No pending applications.</p>'
+    : `<table><tr><th>User</th><th>Milo ID</th><th>Action</th></tr>${data.pendingApps.map(a =>
+        `<tr><td>${a.countryFlag} ${a.username}</td><td>${a.miloId}</td><td>
+          <button class="btn btn-ok" onclick="reviewTrader('${a.id}', true, 'bronze')">Approve</button>
+          <button class="btn btn-no" onclick="reviewTrader('${a.id}', false, 'bronze')">Reject</button>
         </td></tr>`).join('')}</table>`;
 
   document.getElementById('wholesaleBox').innerHTML = data.pendingWholesale.length === 0
-    ? '<p style="color:#94A3B8;font-size:12px">No pending Binance wholesale orders.</p>'
-    : `<table><tr><th>Trader</th><th>Coins</th><th>Action</th></tr>${data.pendingWholesale.map(w =>
-        `<tr><td>${w.traderId}</td><td>${(w.requestedCoins + w.bonusCoins).toLocaleString()}</td><td>
-          <button class="btn btn-ok" onclick="approveWholesale('${w.id}')">Approve & Credit</button>
+    ? '<p style="color:var(--muted);font-size:12px">No pending Binance wholesale orders.</p>'
+    : `<table><tr><th>Trader</th><th>Coins + Bonus</th><th>Action</th></tr>${data.pendingWholesale.map(w =>
+        `<tr><td>${w.traderName} (${w.miloId})</td><td style="color:var(--gold-hi);font-weight:800">${(w.requestedCoins + w.bonusCoins).toLocaleString()}</td><td>
+          <button class="btn btn-ok" onclick="approveWholesale('${w.id}')">Approve &amp; Credit</button>
+        </td></tr>`).join('')}</table>`;
+
+  document.getElementById('verifiedTradersBox').innerHTML = data.verifiedTraders.length === 0
+    ? '<p style="color:var(--muted);font-size:12px">No verified traders yet. Promote any user from the Coin &amp; Trader Desk!</p>'
+    : `<table><tr><th>Trader</th><th>Milo ID</th><th>Tier</th><th>Action</th></tr>${data.verifiedTraders.map(t =>
+        `<tr><td>${t.countryFlag} ${t.username}</td><td>${t.miloId}</td><td><span class="badge b-gold">${t.traderTier.toUpperCase()}</span></td><td>
+          <button class="btn btn-gold" style="padding:5px 10px;font-size:11.5px" onclick="selectForCredit('${t.miloId}', 'trader_stock')">Supply Stock</button>
         </td></tr>`).join('')}</table>`;
 
   const renderHof = (list) => list.length === 0
-    ? '<p style="color:#94A3B8;font-size:12px">No verified rankings yet.</p>'
+    ? '<p style="color:var(--muted);font-size:12px">No verified rankings yet.</p>'
     : `<table><tr><th>#</th><th>User</th><th>Score</th></tr>${list.map(e =>
-        `<tr><td>#${e.rank}</td><td>${e.countryFlag} ${e.username} ✅</td><td>${e.score.toLocaleString()}</td></tr>`).join('')}</table>`;
+        `<tr><td>#${e.rank}</td><td>${e.countryFlag} ${e.username} ✅</td><td style="color:var(--gold-hi);font-weight:800">${e.score.toLocaleString()}</td></tr>`).join('')}</table>`;
 
   document.getElementById('queensBox').innerHTML = renderHof(data.hallOfFame.charmQueens);
   document.getElementById('kingsBox').innerHTML = renderHof(data.hallOfFame.wealthKings);
-
-  document.getElementById('roomsBox').innerHTML =
-    `<table><tr><th>Room</th><th>Host</th><th>Vibe</th><th>Seats</th><th>Online</th></tr>${data.rooms.map(r =>
-      `<tr><td>${r.title}</td><td>${r.countryFlag} ${r.hostName}</td><td>${r.vibeTag}</td><td>${r.occupiedSeats}/${r.maxSeats}</td><td>${r.onlineCount}</td></tr>`).join('')}</table>`;
-
   return true;
 }
 
-async function reviewTrader(id, approve) {
-  await api(`/admin/api/traders/${id}/review`, 'POST', { approve, tier: 'bronze' });
-  loadOverview();
+async function loadUsers() {
+  const q = document.getElementById('userSearchInput').value.trim();
+  const data = await api('/admin/api/users?q=' + encodeURIComponent(q));
+  if (!data.ok) return;
+  document.getElementById('usersTableBox').innerHTML =
+    `<table><tr><th>User</th><th>Milo ID</th><th>Status</th><th>Coins</th><th>Beans</th><th>Trader Stock</th><th>Actions</th></tr>${data.users.map(u =>
+      `<tr>
+        <td>${u.countryFlag} <strong>${u.username}</strong></td>
+        <td><code>${u.miloId}</code></td>
+        <td>${u.faceVerified ? '<span class="badge b-ok">KYC ✅</span>' : '<span class="badge b-muted">Unverified</span>'} ${u.isTrader && u.traderStatus === 'verified' ? `<span class="badge b-gold">${u.traderTier.toUpperCase()}</span>` : ''}</td>
+        <td style="color:var(--gold-hi);font-weight:800">${u.coins.toLocaleString()}</td>
+        <td>${Number(u.beans).toLocaleString()}</td>
+        <td style="color:var(--sky);font-weight:800">${u.traderStock.toLocaleString()}</td>
+        <td><button class="btn btn-gold" style="padding:5px 10px;font-size:11.5px" onclick="selectForCredit('${u.miloId}', 'coins')">Manage / Credit</button></td>
+      </tr>`).join('')}</table>`;
+}
+
+function selectForCredit(miloId, target) {
+  switchTab('desk', document.querySelectorAll('.nav-btn')[1]);
+  setCreditTarget(target);
+  document.getElementById('lookupInput').value = miloId;
+  document.getElementById('creditIdInput').value = miloId;
+  lookupUser();
+}
+
+async function lookupUser() {
+  const q = document.getElementById('lookupInput').value.trim();
+  if (!q) return;
+  const data = await api('/admin/api/users/lookup?q=' + encodeURIComponent(q));
+  const box = document.getElementById('userResultBox');
+  if (!data.ok) {
+    box.innerHTML = `<p style="color:#FDA4AF;font-size:13px">${data.error}</p>`;
+    return;
+  }
+  const u = data.user;
+  document.getElementById('creditIdInput').value = u.miloId || u.id;
+  box.innerHTML = `
+    <div class="user-hero">
+      <div class="avatar-circle">${(u.username || 'U').slice(0,2).toUpperCase()}</div>
+      <div style="flex:1;min-width:160px">
+        <div style="font-size:15px;font-weight:900">${u.countryFlag} ${u.username} <span class="badge b-muted">ID: ${u.miloId}</span></div>
+        <div style="font-size:12px;color:var(--muted);margin-top:2px">Gender: ${u.gender || 'Unset'} • ${u.faceVerified ? '✅ Face Verified' : '❌ Not Verified'} • Trader: ${u.traderStatus.toUpperCase()}</div>
+      </div>
+    </div>
+    <div class="kpis" style="grid-template-columns:repeat(3,1fr);margin-bottom:12px">
+      <div class="card" style="padding:10px"><div class="kpi-label">Coins</div><div class="kpi-val" style="font-size:17px">${u.coins.toLocaleString()}</div></div>
+      <div class="card" style="padding:10px"><div class="kpi-label">Beans</div><div class="kpi-val" style="font-size:17px">${Number(u.beans).toLocaleString()}</div></div>
+      <div class="card" style="padding:10px"><div class="kpi-label">Trader Stock</div><div class="kpi-val" style="font-size:17px;color:var(--sky)">${u.traderStock.toLocaleString()}</div></div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn btn-ok" onclick="toggleKyc('${u.id}', ${!u.faceVerified})">${u.faceVerified ? 'Revoke KYC' : '✅ Mark Face Verified'}</button>
+      <button class="btn btn-gold" style="padding:6px 11px;font-size:12px" onclick="reviewTrader('${u.id}', true, 'gold')">👑 Make Gold Trader</button>
+      <button class="btn btn-ghost" style="padding:6px 11px;font-size:12px" onclick="reviewTrader('${u.id}', true, 'bronze')">🛡️ Make Bronze Trader</button>
+    </div>
+  `;
+}
+
+async function submitCredit() {
+  const identifier = document.getElementById('creditIdInput').value.trim();
+  const amount = Number(document.getElementById('creditAmtInput').value);
+  const note = document.getElementById('creditNoteInput').value.trim();
+  if (!identifier || !amount || amount <= 0) {
+    toast('Enter a valid Milo ID and positive Coin amount.', true);
+    return;
+  }
+  const res = await api('/admin/api/users/credit', 'POST', {
+    identifier,
+    amount,
+    target: CREDIT_TARGET,
+    note,
+  });
+  if (!res.ok) {
+    toast(res.error || 'Credit failed.', true);
+    return;
+  }
+  const label = CREDIT_TARGET === 'trader_stock' ? 'Trader Stock' : 'Player Coins';
+  toast(`✅ Credited +${res.amount.toLocaleString()} ${label} to ${res.user.username} (${res.user.miloId})`);
+  document.getElementById('creditAmtInput').value = '';
+  document.getElementById('creditNoteInput').value = '';
+  document.getElementById('lookupInput').value = res.user.miloId || res.user.id;
+  await lookupUser();
+  await loadAll();
+}
+
+async function toggleKyc(userId, verified) {
+  const res = await api(`/admin/api/users/${userId}/verify-kyc`, 'POST', { verified });
+  if (res.ok) {
+    toast(verified ? '✅ User marked Face Verified!' : 'KYC revoked.');
+    await lookupUser();
+    await loadAll();
+  }
+}
+
+async function reviewTrader(userId, approve, tier = 'bronze') {
+  const res = await api(`/admin/api/traders/${userId}/review`, 'POST', { approve, tier });
+  if (res.ok) {
+    toast(approve ? `🛡️ Trader approved (${tier.toUpperCase()})!` : 'Trader application rejected.');
+    if (document.getElementById('lookupInput').value.trim()) await lookupUser();
+    await loadAll();
+  }
 }
 
 async function approveWholesale(id) {
-  await api(`/admin/api/wholesale/${id}/approve`, 'POST', {});
-  loadOverview();
+  const res = await api(`/admin/api/wholesale/${id}/approve`, 'POST', {});
+  if (res.ok) {
+    toast('📦 Wholesale order approved & Trader Stock credited!');
+    await loadAll();
+  }
 }
 </script>
 </body>

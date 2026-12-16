@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { AdminRepository } from './repositories/adminRepository';
 import { BeansExchangeRepository } from './repositories/beansExchangeRepository';
 import { CallRepository } from './repositories/callRepository';
 import { DmRepository } from './repositories/dmRepository';
@@ -33,6 +34,7 @@ export class RollerDb {
   public readonly beansExchange: BeansExchangeRepository;
   public readonly dm: DmRepository;
   public readonly calls: CallRepository;
+  public readonly admin: AdminRepository;
 
   constructor(dbFilePath?: string) {
     const resolved =
@@ -51,6 +53,7 @@ export class RollerDb {
     this.beansExchange = new BeansExchangeRepository(this.db, this.wallet);
     this.dm = new DmRepository(this.db, this.wallet);
     this.calls = new CallRepository(this.db, this.wallet, this.dm);
+    this.admin = new AdminRepository(this.db, this.wallet);
   }
 
   // ---- Auth & User Profile ----
