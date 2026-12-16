@@ -137,6 +137,78 @@ export class AdminRepository {
     return { ok: true, user: updated, target: params.target, amount: amt };
   }
 
+  public deductByIdentifier(params: {
+    identifier: string;
+    amount: number;
+    note?: string;
+  }): { ok: true; user: UserRecord; amount: number } | { ok: false; error: string } {
+    const user = this.findUser(params.identifier);
+    if (!user) {
+      return { ok: false, error: `No user found matching "${params.identifier}".` };
+    }
+    const amt = Math.floor(Number(params.amount));
+    if (!Number.isFinite(amt) || amt <= 0) {
+      return { ok: false, error: 'Deduction amount must be positive.' };
+    }
+    const effective = Math.min(amt, user.coins);
+    const cleanNote = (params.note ?? '').trim().slice(0, 80);
+    const reason = cleanNote
+      ? `admin_deduct_coins:${cleanNote}`
+      : 'admin_deduct_coins';
+    this.wallet.updateWallet(user.id, -effective, 0, reason);
+    const updated = this.findUser(user.id)!;
+    return { ok: true, user: updated, amount: effective };
+  }
+
+  public listBeansEscrowOrders(limit = 40): Array<{
+    id: string;
+    receiverName: string;
+    receiverMiloId: string;
+    traderName: string;
+    mode: string;
+    beans: number;
+    coinsAmount: number;
+    localCurrency: string;
+    localAmount: number;
+    status: string;
+    createdAt: number;
+  }> {
+    const rows = this.db
+      .prepare(
+        `SELECT id, receiver_name, receiver_milo_id, trader_name, mode,
+                beans, coins_amount, local_currency, local_amount, status, created_at
+         FROM beans_escrow_orders
+         ORDER BY created_at DESC
+         LIMIT ?`,
+      )
+      .all(limit) as unknown as Array<{
+      id: string;
+      receiver_name: string;
+      receiver_milo_id: string;
+      trader_name: string;
+      mode: string;
+      beans: number;
+      coins_amount: number;
+      local_currency: string;
+      local_amount: number;
+      status: string;
+      created_at: number;
+    }>;
+    return rows.map((r) => ({
+      id: r.id,
+      receiverName: r.receiver_name,
+      receiverMiloId: r.receiver_milo_id,
+      traderName: r.trader_name,
+      mode: r.mode,
+      beans: Number(r.beans ?? 0),
+      coinsAmount: Number(r.coins_amount ?? 0),
+      localCurrency: r.local_currency,
+      localAmount: Number(r.local_amount ?? 0),
+      status: r.status,
+      createdAt: Number(r.created_at ?? 0),
+    }));
+  }
+
   public setFaceVerified(userId: string, verified: boolean): UserRecord | null {
     const now = verified ? Date.now() : null;
     this.db

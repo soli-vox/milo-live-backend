@@ -43,6 +43,12 @@ export interface RollerEngineCallbacks {
   onRollStart: (roomId: string, event: RollerRollEvent) => void;
   onRoomUpdate: (roomId: string) => void;
   onBanner: (roomId: string, text: string, colorHex: string) => void;
+  onRoundSettled?: (
+    roomId: string,
+    result: ServerRoundResult,
+    wageredByPlayer: Record<string, number>,
+    wonByPlayer: Record<string, number>,
+  ) => void;
 }
 
 export class RollerEngineManager {
@@ -332,6 +338,7 @@ export class RollerEngineManager {
     if (game.history.length > 40) game.history.pop();
 
     this.store.addWinAnnouncement(game.roomId, result);
+    this.cb.onRoundSettled?.(game.roomId, result, wageredByPlayer, wonByPlayer);
     this.cb.onStateChange(game.roomId, this.toPayload(game));
     this.cb.onRoomUpdate(game.roomId);
   }

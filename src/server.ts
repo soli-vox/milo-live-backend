@@ -9,6 +9,7 @@ import { createRequireAuth } from './middleware/authMiddleware';
 import { createDefaultPaymentRegistry } from './repositories/gateways';
 import { RoomStore } from './roomStore';
 import { createAdminRouter } from './routes/adminRoutes';
+import { ActivityMonitorHub } from './services/activityMonitor';
 import { createAuthRouter } from './routes/authRoutes';
 import { createBeansExchangeRouter } from './routes/beansExchangeRoutes';
 import { createCallRouter } from './routes/callRoutes';
@@ -70,10 +71,19 @@ function buildGiftsManifest(
 const PORT = Number(process.env.PORT ?? 4000);
 const db = new RollerDb();
 const store = new RoomStore(db);
+const monitor = new ActivityMonitorHub();
+let ioInstance: Server | null = null;
 const requireAuth = createRequireAuth(db);
 const paymentRegistry = createDefaultPaymentRegistry();
 
 const app = express();
+app.disable('x-powered-by');
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  next();
+});
 app.use(cors());
 app.use(express.json({ limit: '8mb' }));
 
@@ -89,7 +99,7 @@ fs.mkdirSync(kycDir, { recursive: true });
 app.use('/gifts', express.static(giftsDir, { maxAge: '1d' }));
 app.use('/uploads', express.static(uploadsDir, { maxAge: '7d' }));
 app.use('/admin', express.static(adminDir));
-app.use(createAdminRouter(db, store));
+app.use(createAdminRouter(db, store, monitor, () => ioInstance));
 
 app.get('/health', (_req, res) => {
   res.json({
@@ -125,12 +135,33 @@ httpServer.headersTimeout = 66_000;
 const io = new Server(httpServer, {
   cors: { origin: '*', methods: ['GET', 'POST'] },
 });
+ioInstance = io;
+monitor.attachIo(io);
 
 const dmCallHub = new DmCallRealtimeHub(io, db);
 app.use(createDmRouter(db, requireAuth, dmCallHub));
 app.use(createCallRouter(db, requireAuth, dmCallHub));
 
-registerRoomSockets(io, db, store);
+app.use(
+  (
+    err: unknown,
+    _req: express.Request,
+    res: express.Response,
+    _next: express.NextFunction,
+  ) => {
+    const msg =
+      err instanceof SyntaxError
+        ? 'Invalid JSON request payload.'
+        : 'Internal server error.';
+    const status = err instanceof SyntaxError ? 400 : 500;
+    if (status >= 500) {
+      console.error('[express-error]', err);
+    }
+    res.status(status).json({ ok: false, error: msg });
+  },
+);
+
+registerRoomSockets(io, db, store, monitor);
 
 httpServer.listen(PORT, '0.0.0.0', () => {
   console.log(`Roller server listening on http://0.0.0.0:${PORT}`);

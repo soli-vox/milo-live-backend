@@ -1,7 +1,9 @@
 import { NextFunction, Request, Response, Router } from 'express';
+import { Server } from 'socket.io';
 import { TraderTierId } from '../config/traderEconomy';
 import { RollerDb } from '../db';
 import { RoomStore } from '../roomStore';
+import { ActivityMonitorHub } from '../services/activityMonitor';
 
 const ADMIN_SECRET = process.env.ADMIN_SECRET || 'gyanii-admin-2026';
 
@@ -15,7 +17,12 @@ function requireAdminKey(req: Request, res: Response, next: NextFunction): void 
   next();
 }
 
-export function createAdminRouter(db: RollerDb, store: RoomStore): Router {
+export function createAdminRouter(
+  db: RollerDb,
+  store: RoomStore,
+  monitor: ActivityMonitorHub,
+  getIo: () => Server | null,
+): Router {
   const router = Router();
 
   router.get('/admin/api/overview', requireAdminKey, (_req, res) => {
@@ -28,6 +35,7 @@ export function createAdminRouter(db: RollerDb, store: RoomStore): Router {
     const allOrders = db.traders.listStockOrders(undefined, 40);
     const pendingWholesale = allOrders.filter((o) => o.status === 'pending');
     const recentLedger = db.admin.listRecentAdminLedger(25);
+    const beansEscrows = db.admin.listBeansEscrowOrders(40);
 
     res.json({
       ok: true,
@@ -40,6 +48,7 @@ export function createAdminRouter(db: RollerDb, store: RoomStore): Router {
         verifiedUsers: economy.verifiedUsers,
         totalCoinsInCirculation: economy.totalCoinsInCirculation,
         totalBeansLiability: economy.totalBeansLiability,
+        totalBeansLiabilityNpr: Math.round(economy.totalBeansLiability / 100),
         totalTraderStock: economy.totalTraderStock,
         luckyPoolCoins: Math.round(luckyPool),
         hallOfFamePoolCoins: hallOfFame.poolCoins,
@@ -48,11 +57,15 @@ export function createAdminRouter(db: RollerDb, store: RoomStore): Router {
         verifiedTradersCount: verifiedTraders.length,
         pendingTraderApps: pendingApps.length,
         pendingWholesaleOrders: pendingWholesale.length,
+        pendingEscrowOrders: beansEscrows.filter(
+          (e) => e.status === 'escrow_locked' || e.status === 'trader_paid',
+        ).length,
       },
       rooms,
       pendingApps,
       verifiedTraders,
       pendingWholesale,
+      beansEscrows,
       hallOfFame,
       recentLedger,
     });
@@ -95,7 +108,103 @@ export function createAdminRouter(db: RollerDb, store: RoomStore): Router {
       res.status(400).json(result);
       return;
     }
+    monitor.record({
+      category: 'ADMIN',
+      miloId: result.user.miloId || result.user.id.slice(0, 8),
+      playerName: result.user.username,
+      broad: 'Admin Console',
+      action:
+        target === 'trader_stock'
+          ? '📦 Trader Stock Credit'
+          : '💰 Admin Coin Credit',
+      spentCoins: 0,
+      hasReturn: true,
+      returnCoins: result.amount,
+      returnLabel: `+${result.amount.toLocaleString()}c`,
+      beansDelta: 0,
+    });
     res.json(result);
+  });
+
+  router.post('/admin/api/users/deduct', requireAdminKey, (req, res) => {
+    const identifier = String(req.body?.identifier ?? '').trim();
+    const amount = Number(req.body?.amount ?? 0);
+    const note = String(req.body?.note ?? '');
+    const result = db.admin.deductByIdentifier({ identifier, amount, note });
+    if (!result.ok) {
+      res.status(400).json(result);
+      return;
+    }
+    monitor.record({
+      category: 'ADMIN',
+      miloId: result.user.miloId || result.user.id.slice(0, 8),
+      playerName: result.user.username,
+      broad: 'Admin Console',
+      action: '🔻 Admin Coin Deduct',
+      spentCoins: result.amount,
+      hasReturn: false,
+      returnCoins: 0,
+      returnLabel: `-${result.amount.toLocaleString()}c`,
+      beansDelta: 0,
+    });
+    res.json(result);
+  });
+
+  router.get('/admin/api/monitor/events', requireAdminKey, (req, res) => {
+    const limit = Number(req.query.limit ?? 150);
+    res.json({ ok: true, events: monitor.getRecent(limit) });
+  });
+
+  router.post('/admin/api/broadcast', requireAdminKey, (req, res) => {
+    const message = String(req.body?.message ?? '').trim().slice(0, 140);
+    const colorHex = String(req.body?.colorHex ?? '#FBBF24').trim();
+    if (!message) {
+      res.status(400).json({ ok: false, error: 'Broadcast message is required.' });
+      return;
+    }
+    const io = getIo();
+    io?.emit('room:banner', { text: `📢 ${message}`, colorHex });
+    monitor.record({
+      category: 'ADMIN',
+      miloId: 'ADMIN',
+      playerName: 'SYSTEM',
+      broad: 'ALL ROOMS',
+      action: `📢 ${message}`,
+      spentCoins: 0,
+      hasReturn: false,
+      returnCoins: 0,
+      returnLabel: 'BROADCAST',
+      beansDelta: 0,
+    });
+    res.json({ ok: true, sent: message });
+  });
+
+  router.post('/admin/api/rooms/:roomId/close', requireAdminKey, (req, res) => {
+    const roomId = String(req.params.roomId ?? '');
+    const closed = store.forceCloseRoom(roomId);
+    if (!closed.ok) {
+      res.status(400).json(closed);
+      return;
+    }
+    const io = getIo();
+    io?.to(roomId).emit('room:banner', {
+      text: '⚠️ This room was closed by Milo Live Admin.',
+      colorHex: '#F43F5E',
+    });
+    io?.emit('rooms:list', store.listRooms());
+    monitor.record({
+      category: 'ADMIN',
+      miloId: 'ADMIN',
+      playerName: 'SYSTEM',
+      broad: `${closed.title} (${roomId})`,
+      action: '🛑 Force-Closed Room',
+      spentCoins: 0,
+      hasReturn: false,
+      returnCoins: 0,
+      returnLabel: 'CLOSED',
+      beansDelta: 0,
+    });
+    res.json({ ok: true, roomId });
   });
 
   router.post(

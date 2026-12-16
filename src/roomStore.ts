@@ -261,6 +261,24 @@ export class RoomStore {
     return room ? room.players : [];
   }
 
+  public getRoomTitle(roomId: string): string {
+    const room = this.rooms.get(roomId);
+    return room ? `${room.title} (${room.id})` : roomId;
+  }
+
+  public forceCloseRoom(roomId: string): { ok: boolean; title?: string; error?: string } {
+    const room = this.rooms.get(roomId);
+    if (!room) return { ok: false, error: 'Room not found.' };
+    if (room.isPersistent) {
+      return { ok: false, error: 'Persistent showcase rooms cannot be deleted.' };
+    }
+    for (const p of room.players) {
+      this.socketToMember.delete(p.socketId);
+    }
+    this.rooms.delete(roomId);
+    return { ok: true, title: room.title };
+  }
+
   public getRoomState(roomId: string): RoomStatePayload | null {
     const room = this.rooms.get(roomId);
     if (!room) return null;

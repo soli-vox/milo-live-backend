@@ -2,14 +2,26 @@ import { Server } from 'socket.io';
 import { RollerDb } from '../db';
 import { RollerEngineManager } from '../rollerEngine';
 import { RoomStore } from '../roomStore';
+import { ActivityMonitorHub } from '../services/activityMonitor';
+
+const ADMIN_SECRET = process.env.ADMIN_SECRET || 'gyanii-admin-2026';
 
 export function registerRoomSockets(
   io: Server,
   db: RollerDb,
   store: RoomStore,
+  monitor: ActivityMonitorHub,
 ): void {
   const socketToUserId = new Map<string, string>();
   const rtcChannels = new Map<string, Set<string>>();
+
+  const resolveMiloId = (userId?: string, fallback?: string): string => {
+    if (userId) {
+      const u = db.getUserById(userId);
+      if (u?.miloId) return u.miloId;
+    }
+    return fallback ?? 'GUEST';
+  };
 
   const leaveRtcChannel = (socketId: string, channelId: string): void => {
     const set = rtcChannels.get(channelId);
@@ -50,6 +62,27 @@ export function registerRoomSockets(
     onBanner: (roomId, text, colorHex) => {
       io.to(roomId).emit('room:banner', { text, colorHex });
     },
+    onRoundSettled: (roomId, result, wageredByPlayer, wonByPlayer) => {
+      const players = store.getRoomPlayers(roomId);
+      const broad = store.getRoomTitle(roomId);
+      for (const [playerId, spent] of Object.entries(wageredByPlayer)) {
+        if (spent <= 0 || playerId.startsWith('bot_')) continue;
+        const won = wonByPlayer[playerId] ?? 0;
+        const p = players.find((x) => x.id === playerId);
+        monitor.record({
+          category: won > 0 ? 'WIN' : 'BET',
+          miloId: resolveMiloId(playerId, playerId.slice(0, 8)),
+          playerName: p?.name ?? 'PLAYER',
+          broad,
+          action: `🎲 Roller #${result.winningNumber} (R${result.round})`,
+          spentCoins: spent,
+          hasReturn: won > 0,
+          returnCoins: won,
+          returnLabel: won > 0 ? `+${won.toLocaleString()}c` : '0c',
+          beansDelta: 0,
+        });
+      }
+    },
   });
 
   io.on('connection', (socket) => {
@@ -66,6 +99,18 @@ export function registerRoomSockets(
 
     socket.on('rooms:list', () => {
       socket.emit('rooms:list', store.listRooms());
+    });
+
+    socket.on('admin:monitor:join', (payload, ack) => {
+      const key = String(payload?.key ?? '').trim();
+      if (key !== ADMIN_SECRET) {
+        if (typeof ack === 'function') ack({ ok: false, error: 'Unauthorized' });
+        return;
+      }
+      socket.join('admin:monitor');
+      if (typeof ack === 'function') {
+        ack({ ok: true, recent: monitor.getRecent(150) });
+      }
     });
 
     socket.on('room:create', (payload, ack) => {
@@ -89,6 +134,18 @@ export function registerRoomSockets(
       const rollerState = roller.ensureRoom(created.roomId);
       broadcastRoomState(created.roomId);
       socket.emit('roller:state', rollerState);
+      monitor.record({
+        category: 'ROOM',
+        miloId: resolveMiloId(socketToUserId.get(socket.id), created.playerId.slice(0, 8)),
+        playerName: created.state.room.hostName,
+        broad: `${created.state.room.title} (${created.roomId})`,
+        action: `🎙️ Started ${created.state.room.vibeTag}`,
+        spentCoins: 0,
+        hasReturn: false,
+        returnCoins: 0,
+        returnLabel: '-',
+        beansDelta: 0,
+      });
       if (typeof ack === 'function') {
         ack({ ok: true, ...created, rollerState });
       }
@@ -123,6 +180,18 @@ export function registerRoomSockets(
       io.to(joined.roomId).emit('room:banner', {
         text: `⭐ Lv${joined.player.level} ${joined.player.name} joined the room`,
         colorHex: '#8B5CF6',
+      });
+      monitor.record({
+        category: 'ROOM',
+        miloId: resolveMiloId(socketToUserId.get(socket.id), joined.playerId.slice(0, 8)),
+        playerName: joined.player.name,
+        broad: store.getRoomTitle(joined.roomId),
+        action: '🚪 Joined Broad',
+        spentCoins: 0,
+        hasReturn: false,
+        returnCoins: 0,
+        returnLabel: '-',
+        beansDelta: 0,
       });
       if (typeof ack === 'function') {
         ack({ ok: true, ...joined, rollerState });
@@ -197,6 +266,24 @@ export function registerRoomSockets(
         });
       }
       broadcastRoomState(result.roomId);
+      const unitCost = Number(payload?.unitCost ?? 10);
+      const totalSpent = unitCost * result.flight.quantity * Math.max(1, result.flight.targetIds.length);
+      const totalBeans = Math.round(result.flight.beansEach * Math.max(1, result.flight.targetIds.length));
+      monitor.record({
+        category: 'GIFT',
+        miloId: resolveMiloId(socketToUserId.get(socket.id), result.flight.senderName),
+        playerName: result.flight.senderName,
+        broad: store.getRoomTitle(result.roomId),
+        action: `${result.flight.giftIcon} ${result.flight.giftName} x${result.flight.quantity}`,
+        spentCoins: totalSpent,
+        hasReturn: result.cashbackCoins > 0,
+        returnCoins: result.cashbackCoins,
+        returnLabel:
+          result.cashbackCoins > 0
+            ? `+${result.cashbackCoins.toLocaleString()}c (${result.cashbackMultiplier}x)`
+            : `0c (${totalBeans.toLocaleString()}b)`,
+        beansDelta: totalBeans,
+      });
       if (typeof ack === 'function') {
         ack({
           ok: true,
@@ -221,14 +308,37 @@ export function registerRoomSockets(
     });
 
     socket.on('roller:bet', (payload, ack) => {
+      const amount = Number(payload?.amount ?? 0);
       const ok = roller.placeBet(socket.id, {
-        amount: Number(payload?.amount ?? 0),
+        amount,
         basicPick: payload?.basicPick,
         division:
           typeof payload?.division === 'number' ? payload.division : undefined,
         number:
           typeof payload?.number === 'number' ? payload.number : undefined,
       });
+      if (ok) {
+        const mem = store.getMember(socket.id);
+        if (mem) {
+          const pickText = payload?.basicPick
+            ? String(payload.basicPick).toUpperCase()
+            : typeof payload?.division === 'number'
+              ? `Div ${payload.division + 1}`
+              : `#${payload?.number ?? 0}`;
+          monitor.record({
+            category: 'BET',
+            miloId: resolveMiloId(socketToUserId.get(socket.id), mem.player.id.slice(0, 8)),
+            playerName: mem.player.name,
+            broad: store.getRoomTitle(mem.roomId),
+            action: `🎯 Roller Bet ${pickText}`,
+            spentCoins: amount,
+            hasReturn: false,
+            returnCoins: 0,
+            returnLabel: 'PENDING',
+            beansDelta: 0,
+          });
+        }
+      }
       if (typeof ack === 'function') ack({ ok });
     });
 

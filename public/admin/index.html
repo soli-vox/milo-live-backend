@@ -4,6 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Milo Live — Gyanii InfoTech Admin Console</title>
+<script src="/socket.io/socket.io.js"></script>
 <style>
   :root {
     --bg: #080512;
@@ -181,6 +182,117 @@
     .main { margin-left: 0; padding: 16px; }
     .grid-2 { grid-template-columns: 1fr; }
   }
+  /* Command-Prompt Live Monitor */
+  .term-window {
+    background: #05080F;
+    border: 1px solid rgba(16, 185, 129, 0.42);
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.65), 0 0 28px rgba(16, 185, 129, 0.10);
+    font-family: 'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace;
+  }
+  .term-bar {
+    background: #0D1322;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    padding: 9px 14px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .term-dots { display: flex; gap: 6px; }
+  .term-dot { width: 10px; height: 10px; border-radius: 50%; }
+  .term-title { color: #94A3B8; font-size: 12px; font-weight: 700; }
+  .live-pill {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 800;
+    color: #34D399;
+    background: rgba(16, 185, 129, 0.14);
+    border: 1px solid rgba(16, 185, 129, 0.45);
+    padding: 3px 9px;
+    border-radius: 999px;
+  }
+  .live-dot {
+    width: 7px; height: 7px; border-radius: 50%; background: #34D399;
+    animation: termBlink 1s infinite;
+  }
+  @keyframes termBlink { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
+  .term-controls {
+    background: #090D18;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    padding: 10px 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .term-chip {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: #CBD5E1;
+    padding: 4px 10px;
+    border-radius: 7px;
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .term-chip.active {
+    background: rgba(16, 185, 129, 0.22);
+    border-color: #10B981;
+    color: #6EE7B7;
+  }
+  .term-body {
+    height: 490px;
+    overflow-y: auto;
+    overflow-x: auto;
+    padding: 10px 14px 16px;
+    font-size: 12px;
+    line-height: 1.55;
+    color: #E2E8F0;
+  }
+  .term-row {
+    display: grid;
+    grid-template-columns: 74px 92px 175px 195px 96px 86px 145px;
+    gap: 10px;
+    padding: 4px 6px;
+    border-bottom: 1px dashed rgba(255, 255, 255, 0.05);
+    white-space: nowrap;
+    align-items: center;
+  }
+  .term-row.head {
+    position: sticky;
+    top: 0;
+    background: #05080F;
+    color: #38BDF8;
+    font-weight: 800;
+    border-bottom: 1px solid rgba(56, 189, 248, 0.35);
+    padding-bottom: 6px;
+    margin-bottom: 4px;
+    z-index: 2;
+  }
+  .term-row:hover:not(.head) { background: rgba(16, 185, 129, 0.07); }
+  .t-time { color: #64748B; }
+  .t-id { color: #38BDF8; font-weight: 700; }
+  .t-broad { color: #C4B5FD; overflow: hidden; text-overflow: ellipsis; }
+  .t-act { color: #F8FAFC; font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+  .t-spend { color: #FBBF24; font-weight: 700; }
+  .t-yes { color: #34D399; font-weight: 900; }
+  .t-no { color: #94A3B8; }
+  .t-how { color: #FEF08A; font-weight: 800; }
+  .t-cursor {
+    display: inline-block;
+    width: 8px;
+    height: 14px;
+    background: #34D399;
+    vertical-align: middle;
+    margin-left: 6px;
+    animation: termBlink 0.9s infinite;
+  }
 </style>
 </head>
 <body>
@@ -208,10 +320,12 @@
       <span>Gyanii InfoTech Admin</span>
     </div>
     <button class="nav-btn active" onclick="switchTab('overview', this)">📊 Overview</button>
+    <button class="nav-btn" onclick="switchTab('monitor', this)">🖥️ Monitor (Live CMD)</button>
     <button class="nav-btn" onclick="switchTab('desk', this)">💎 Coin &amp; Trader Desk</button>
     <button class="nav-btn" onclick="switchTab('users', this)">👥 Users Directory</button>
     <button class="nav-btn" onclick="switchTab('traders', this)">🛡️ Traders &amp; Wholesale</button>
-    <button class="nav-btn" onclick="switchTab('hof', this)">🏆 Hall of Fame &amp; Rooms</button>
+    <button class="nav-btn" onclick="switchTab('escrows', this)">💸 Beans Withdrawals</button>
+    <button class="nav-btn" onclick="switchTab('hof', this)">🏆 Hall of Fame</button>
     <div class="sb-footer">
       <button class="btn btn-ghost" style="width:100%" onclick="signOut()">Sign Out</button>
     </div>
@@ -224,7 +338,7 @@
         <div class="topbar-sub" id="uptimeLabel">Connected to milo-live-backend</div>
       </div>
       <div style="display:flex;gap:8px">
-        <button class="btn btn-gold" onclick="switchTab('desk', document.querySelectorAll('.nav-btn')[1])">+ Credit Coins / Trader Stock</button>
+        <button class="btn btn-gold" onclick="switchTab('desk', document.querySelectorAll('.nav-btn')[2])">+ Credit Coins / Trader Stock</button>
         <button class="btn btn-ghost" onclick="loadAll()">↻ Refresh</button>
       </div>
     </div>
@@ -232,14 +346,63 @@
     <!-- TAB 1: OVERVIEW -->
     <section id="sec-overview" class="section active">
       <div class="kpis" id="kpiGrid"></div>
+      <div class="card" style="margin-bottom:16px">
+        <h3 style="margin:0 0 10px">📢 Global System Broadcast (Live to All Party &amp; Live Rooms)</h3>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <input id="broadcastInput" style="flex:1;min-width:240px" placeholder="Type live announcement for all active players (e.g. Double Coins Weekend is LIVE!)" onkeydown="if(event.key==='Enter')sendBroadcast()" />
+          <button class="btn" onclick="sendBroadcast()">📢 Broadcast Now</button>
+        </div>
+      </div>
       <div class="grid-2">
         <div class="card">
           <h3 style="margin-top:0">🧾 Recent Admin &amp; Trader Coin Ledger</h3>
           <div id="recentLedgerBox"></div>
         </div>
         <div class="card">
-          <h3 style="margin-top:0">🎉 Active Live &amp; Party Rooms</h3>
+          <h3 style="margin-top:0">🎉 Active Live &amp; Party Rooms (Moderation)</h3>
           <div id="overviewRoomsBox"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 1B: LIVE COMMAND-PROMPT MONITOR -->
+    <section id="sec-monitor" class="section">
+      <div class="term-window">
+        <div class="term-bar">
+          <div class="term-dots">
+            <span class="term-dot" style="background:#F43F5E"></span>
+            <span class="term-dot" style="background:#FBBF24"></span>
+            <span class="term-dot" style="background:#10B981"></span>
+          </div>
+          <span class="term-title">milo-live@gyanii-noc:~$ tail -f /var/log/milo-activity.stream</span>
+          <span class="live-pill" id="monitorLivePill"><span class="live-dot"></span> LIVE STREAMING</span>
+        </div>
+        <div class="term-controls">
+          <button class="term-chip active" onclick="setMonitorFilter('ALL', this)">ALL</button>
+          <button class="term-chip" onclick="setMonitorFilter('GIFT', this)">GIFTS</button>
+          <button class="term-chip" onclick="setMonitorFilter('BET', this)">BETS</button>
+          <button class="term-chip" onclick="setMonitorFilter('WIN', this)">WINS</button>
+          <button class="term-chip" onclick="setMonitorFilter('ROOM', this)">ROOMS</button>
+          <button class="term-chip" onclick="setMonitorFilter('ADMIN', this)">ADMIN</button>
+          <input id="monitorSearch" style="max-width:220px;padding:5px 10px;font-size:12px;font-family:inherit" placeholder="Filter ID, broad, gift..." oninput="renderMonitor()" />
+          <button class="term-chip" id="pauseBtn" onclick="toggleMonitorPause()">⏸ Pause</button>
+          <button class="term-chip" onclick="clearMonitor()">🧹 Clear</button>
+          <button class="term-chip" onclick="exportMonitorCsv()">⬇ Export CSV</button>
+        </div>
+        <div class="term-body" id="monitorBody">
+          <div class="term-row head">
+            <span>TIME</span>
+            <span>ID</span>
+            <span>ON WHICH BROAD</span>
+            <span>WHICH GIFT / ACTION</span>
+            <span>WHAT SPEND</span>
+            <span>IF RETURN</span>
+            <span>HOW MUCH</span>
+          </div>
+          <div id="monitorRows"></div>
+          <div style="margin-top:10px;color:#34D399;font-size:11.5px">
+            milo-live@gyanii-noc:~$ listening for real-time Flutter app events...<span class="t-cursor"></span>
+          </div>
         </div>
       </div>
     </section>
@@ -281,7 +444,10 @@
           <label style="font-size:11.5px;color:var(--muted);font-weight:700">Reference / Binance TX Note (Optional)</label>
           <input id="creditNoteInput" placeholder="e.g. Binance USDT #TX88291" style="margin:6px 0 14px" />
 
-          <button class="btn" style="width:100%" onclick="submitCredit()">⚡ Confirm &amp; Credit Now</button>
+          <div style="display:flex;gap:8px">
+            <button class="btn" style="flex:1" onclick="submitCredit()">⚡ Confirm &amp; Credit</button>
+            <button class="btn btn-no" style="padding:10px 14px;font-size:12.5px" onclick="submitDeduct()">🔻 Deduct</button>
+          </div>
         </div>
       </div>
     </section>
@@ -315,7 +481,16 @@
       </div>
     </section>
 
-    <!-- TAB 5: HALL OF FAME & ROOMS -->
+    <!-- TAB 5: BEANS WITHDRAWALS / ESCROW -->
+    <section id="sec-escrows" class="section">
+      <div class="card">
+        <h3 style="margin-top:0">💸 Beans Exchange &amp; Cash Withdrawal Escrow Queue</h3>
+        <p style="font-size:12px;color:var(--muted);margin-top:-4px">100,000 Beans = NPR 1,000 • Track Receiver cashouts &amp; Trader escrow fulfillment</p>
+        <div style="overflow-x:auto" id="escrowsBox"></div>
+      </div>
+    </section>
+
+    <!-- TAB 6: HALL OF FAME -->
     <section id="sec-hof" class="section">
       <div class="grid-2">
         <div class="card">
@@ -334,8 +509,12 @@
 <script>
 let ADMIN_KEY = sessionStorage.getItem('milo_admin_key') || '';
 let CREDIT_TARGET = 'coins';
+let MONITOR_SOCKET = null;
+let MONITOR_EVENTS = [];
+let MONITOR_FILTER = 'ALL';
+let MONITOR_PAUSED = false;
 
-if (ADMIN_KEY) { loadAll(); }
+if (ADMIN_KEY) { loadAll(); connectMonitorSocket(); }
 
 function toast(msg, isErr = false) {
   const el = document.getElementById('toast');
@@ -352,14 +531,17 @@ function switchTab(id, btn) {
   document.getElementById('sec-' + id).classList.add('active');
   if (btn) btn.classList.add('active');
   const titles = {
-    overview: 'Executive Overview',
+    overview: 'Executive Overview & Profit Snapshot',
+    monitor: 'Live Activity Monitor (Command Prompt)',
     desk: 'Coin & Trader Stock Desk',
     users: 'Users Directory',
     traders: 'Verified Traders & Binance Wholesale',
+    escrows: 'Beans Withdrawals & Escrow Queue',
     hof: 'Monthly Hall of Fame (15% Pool)',
   };
   document.getElementById('pageTitle').textContent = titles[id] || 'Admin Console';
   if (id === 'users') loadUsers();
+  if (id === 'monitor') { connectMonitorSocket(); loadMonitorHistory(); }
 }
 
 function setCreditTarget(t) {
@@ -386,6 +568,7 @@ async function signIn() {
   const ok = await loadAll();
   if (ok) {
     sessionStorage.setItem('milo_admin_key', ADMIN_KEY);
+    connectMonitorSocket();
   } else {
     document.getElementById('loginErr').textContent = 'Invalid Admin Secret Key.';
   }
@@ -409,10 +592,10 @@ async function loadAll() {
   document.getElementById('kpiGrid').innerHTML = [
     ['Total Users', k.totalUsers.toLocaleString(), `${k.verifiedUsers} Face Verified`],
     ['Coins in Circulation', k.totalCoinsInCirculation.toLocaleString(), `Trader Stock: ${k.totalTraderStock.toLocaleString()}`],
-    ['Beans Liability', k.totalBeansLiability.toLocaleString(), '100K Beans = NPR 1,000'],
-    ['Hall of Fame 15% Pool', k.hallOfFamePoolCoins.toLocaleString(), `Calls: ${k.totalCallCoinsMonth.toLocaleString()}c`],
-    ['Lucky Return Pool', k.luckyPoolCoins.toLocaleString(), 'Self-funded reserve'],
-    ['Active Rooms / Traders', `${k.activeRooms} Rooms`, `${k.verifiedTradersCount} Verified Traders`],
+    ['Beans Liability', k.totalBeansLiability.toLocaleString(), `Est. Payout: NPR ${(k.totalBeansLiabilityNpr || 0).toLocaleString()}`],
+    ['Owner Edge & Policy', '≥ 35% Roller', 'Gifts: 20–30% • Calls: 15% HOF'],
+    ['Hall of Fame 15% Pool', k.hallOfFamePoolCoins.toLocaleString(), `Calls: ${k.totalCallCoinsMonth.toLocaleString()}c • DM: ${k.totalDmCoinsMonth.toLocaleString()}c`],
+    ['Active Rooms / Escrows', `${k.activeRooms} Rooms`, `${k.verifiedTradersCount} Traders • ${k.pendingEscrowOrders || 0} Pending Escrows`],
   ].map(([l, v, sub]) => `<div class="card"><div class="kpi-label">${l}</div><div class="kpi-val">${v}</div><div class="kpi-sub">${sub}</div></div>`).join('');
 
   document.getElementById('recentLedgerBox').innerHTML = data.recentLedger.length === 0
@@ -421,8 +604,14 @@ async function loadAll() {
         `<tr><td>${l.username} <span class="badge b-muted">${l.miloId}</span></td><td style="color:var(--gold-hi);font-weight:800">${l.deltaCoins >= 0 ? '+' : ''}${l.deltaCoins.toLocaleString()}</td><td style="font-size:11.5px;color:var(--muted)">${l.reason}</td></tr>`).join('')}</table>`;
 
   document.getElementById('overviewRoomsBox').innerHTML =
-    `<table><tr><th>Room</th><th>Host</th><th>Seats</th><th>Online</th></tr>${data.rooms.map(r =>
-      `<tr><td>${r.title}</td><td>${r.countryFlag} ${r.hostName}</td><td>${r.occupiedSeats}/${r.maxSeats}</td><td>${r.onlineCount}</td></tr>`).join('')}</table>`;
+    `<table><tr><th>Room</th><th>Host</th><th>Seats</th><th>Online</th><th>Action</th></tr>${data.rooms.map(r =>
+      `<tr><td>${r.title}</td><td>${r.countryFlag} ${r.hostName}</td><td>${r.occupiedSeats}/${r.maxSeats}</td><td>${r.onlineCount}</td><td><button class="btn btn-no" style="padding:4px 8px;font-size:11px" onclick="closeRoom('${r.id}')">Close</button></td></tr>`).join('')}</table>`;
+
+  const escrows = data.beansEscrows || [];
+  document.getElementById('escrowsBox').innerHTML = escrows.length === 0
+    ? '<p style="color:var(--muted);font-size:12px">No Beans withdrawal / escrow orders yet.</p>'
+    : `<table><tr><th>Receiver</th><th>Trader</th><th>Mode</th><th>Beans</th><th>Payout</th><th>Status</th></tr>${escrows.map(e =>
+        `<tr><td>${e.receiverName} <span class="badge b-muted">${e.receiverMiloId}</span></td><td>${e.traderName}</td><td>${e.mode.toUpperCase()}</td><td style="color:var(--gold-hi);font-weight:800">${e.beans.toLocaleString()}</td><td>${e.mode === 'coins' ? e.coinsAmount.toLocaleString() + 'c' : e.localCurrency + ' ' + e.localAmount.toLocaleString()}</td><td><span class="badge b-gold">${e.status.toUpperCase()}</span></td></tr>`).join('')}</table>`;
 
   document.getElementById('appsBox').innerHTML = data.pendingApps.length === 0
     ? '<p style="color:var(--muted);font-size:12px">No pending applications.</p>'
@@ -474,7 +663,7 @@ async function loadUsers() {
 }
 
 function selectForCredit(miloId, target) {
-  switchTab('desk', document.querySelectorAll('.nav-btn')[1]);
+  switchTab('desk', document.querySelectorAll('.nav-btn')[2]);
   setCreditTarget(target);
   document.getElementById('lookupInput').value = miloId;
   document.getElementById('creditIdInput').value = miloId;
@@ -564,6 +753,152 @@ async function approveWholesale(id) {
     toast('📦 Wholesale order approved & Trader Stock credited!');
     await loadAll();
   }
+}
+
+async function submitDeduct() {
+  const identifier = document.getElementById('creditIdInput').value.trim();
+  const amount = Number(document.getElementById('creditAmtInput').value);
+  const note = document.getElementById('creditNoteInput').value.trim();
+  if (!identifier || !amount || amount <= 0) {
+    toast('Enter a valid Milo ID and positive deduction amount.', true);
+    return;
+  }
+  const res = await api('/admin/api/users/deduct', 'POST', { identifier, amount, note });
+  if (!res.ok) {
+    toast(res.error || 'Deduction failed.', true);
+    return;
+  }
+  toast(`🔻 Deducted -${res.amount.toLocaleString()} Coins from ${res.user.username}`);
+  document.getElementById('creditAmtInput').value = '';
+  document.getElementById('creditNoteInput').value = '';
+  await lookupUser();
+  await loadAll();
+}
+
+async function sendBroadcast() {
+  const input = document.getElementById('broadcastInput');
+  const message = input.value.trim();
+  if (!message) { toast('Enter a broadcast message.', true); return; }
+  const res = await api('/admin/api/broadcast', 'POST', { message });
+  if (res.ok) {
+    input.value = '';
+    toast('📢 Live broadcast sent to all active rooms!');
+  } else {
+    toast(res.error || 'Broadcast failed.', true);
+  }
+}
+
+async function closeRoom(roomId) {
+  const res = await api(`/admin/api/rooms/${encodeURIComponent(roomId)}/close`, 'POST', {});
+  if (res.ok) {
+    toast(`🛑 Room ${roomId} closed.`);
+    await loadAll();
+  } else {
+    toast(res.error || 'Could not close room.', true);
+  }
+}
+
+/* ── LIVE COMMAND-PROMPT MONITOR ── */
+function connectMonitorSocket() {
+  if (!ADMIN_KEY || typeof io === 'undefined') return;
+  if (MONITOR_SOCKET && MONITOR_SOCKET.connected) return;
+  MONITOR_SOCKET = io();
+  MONITOR_SOCKET.on('connect', () => {
+    MONITOR_SOCKET.emit('admin:monitor:join', { key: ADMIN_KEY }, (resp) => {
+      if (resp && resp.ok && Array.isArray(resp.recent)) {
+        MONITOR_EVENTS = resp.recent;
+        renderMonitor();
+      }
+    });
+  });
+  MONITOR_SOCKET.on('monitor:event', (ev) => {
+    MONITOR_EVENTS.push(ev);
+    if (MONITOR_EVENTS.length > 350) MONITOR_EVENTS.shift();
+    if (!MONITOR_PAUSED) renderMonitor();
+  });
+}
+
+async function loadMonitorHistory() {
+  const data = await api('/admin/api/monitor/events?limit=150');
+  if (data.ok && Array.isArray(data.events)) {
+    MONITOR_EVENTS = data.events;
+    renderMonitor();
+  }
+}
+
+function setMonitorFilter(cat, btn) {
+  MONITOR_FILTER = cat;
+  document.querySelectorAll('.term-controls .term-chip').forEach((b) => {
+    if (['ALL','GIFTS','BETS','WINS','ROOMS','ADMIN'].includes(b.textContent.trim())) {
+      b.classList.remove('active');
+    }
+  });
+  if (btn) btn.classList.add('active');
+  renderMonitor();
+}
+
+function toggleMonitorPause() {
+  MONITOR_PAUSED = !MONITOR_PAUSED;
+  document.getElementById('pauseBtn').textContent = MONITOR_PAUSED ? '▶ Resume' : '⏸ Pause';
+  document.getElementById('monitorLivePill').innerHTML = MONITOR_PAUSED
+    ? '⏸ PAUSED'
+    : '<span class="live-dot"></span> LIVE STREAMING';
+  if (!MONITOR_PAUSED) renderMonitor();
+}
+
+function clearMonitor() {
+  MONITOR_EVENTS = [];
+  renderMonitor();
+}
+
+function fmtTime(ts) {
+  const d = new Date(ts);
+  return d.toTimeString().slice(0, 8);
+}
+
+function escHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+}
+
+function renderMonitor() {
+  const q = (document.getElementById('monitorSearch')?.value || '').trim().toLowerCase();
+  const list = MONITOR_EVENTS.filter((ev) => {
+    if (MONITOR_FILTER !== 'ALL' && ev.category !== MONITOR_FILTER) return false;
+    if (!q) return true;
+    return `${ev.miloId} ${ev.playerName} ${ev.broad} ${ev.action} ${ev.returnLabel}`.toLowerCase().includes(q);
+  });
+  const rows = document.getElementById('monitorRows');
+  if (!rows) return;
+  if (list.length === 0) {
+    rows.innerHTML = '<div style="padding:14px 6px;color:#64748B">No live events captured yet — send a gift, place a Roller bet, or join a room in the Flutter app to see real-time telemetry here.</div>';
+    return;
+  }
+  rows.innerHTML = list.map((ev) => `
+    <div class="term-row">
+      <span class="t-time">${fmtTime(ev.timestamp)}</span>
+      <span class="t-id">${escHtml(ev.miloId)}</span>
+      <span class="t-broad" title="${escHtml(ev.broad)}">${escHtml(ev.broad)}</span>
+      <span class="t-act" title="${escHtml(ev.action)}">${escHtml(ev.action)}</span>
+      <span class="t-spend">${ev.spentCoins > 0 ? ev.spentCoins.toLocaleString() + 'c' : '-'}</span>
+      <span class="${ev.hasReturn ? 't-yes' : 't-no'}">${ev.hasReturn ? 'YES' : 'NO'}</span>
+      <span class="t-how">${escHtml(ev.returnLabel)}</span>
+    </div>
+  `).join('');
+  const body = document.getElementById('monitorBody');
+  if (body && !MONITOR_PAUSED) body.scrollTop = body.scrollHeight;
+}
+
+function exportMonitorCsv() {
+  const header = 'TIME,CATEGORY,ID,PLAYER,ON_WHICH_BROAD,WHICH_GIFT_OR_ACTION,WHAT_SPEND,IF_RETURN,HOW_MUCH\n';
+  const lines = MONITOR_EVENTS.map((ev) => [
+    fmtTime(ev.timestamp), ev.category, ev.miloId, ev.playerName, ev.broad, ev.action,
+    ev.spentCoins, ev.hasReturn ? 'YES' : 'NO', ev.returnLabel,
+  ].map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+  const blob = new Blob([header + lines], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `milo-live-monitor-${Date.now()}.csv`;
+  a.click();
 }
 </script>
 </body>
