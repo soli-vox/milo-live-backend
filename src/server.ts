@@ -8,6 +8,7 @@ import { RollerDb } from './db';
 import { createRequireAuth } from './middleware/authMiddleware';
 import { createDefaultPaymentRegistry } from './repositories/gateways';
 import { RoomStore } from './roomStore';
+import { createAdminRouter } from './routes/adminRoutes';
 import { createAuthRouter } from './routes/authRoutes';
 import { createBeansExchangeRouter } from './routes/beansExchangeRoutes';
 import { createCallRouter } from './routes/callRoutes';
@@ -78,6 +79,7 @@ app.use(express.json({ limit: '8mb' }));
 
 const giftsDir = path.resolve(__dirname, '..', 'public', 'gifts');
 const uploadsDir = path.resolve(__dirname, '..', 'public', 'uploads');
+const adminDir = path.resolve(__dirname, '..', 'public', 'admin');
 const avatarsDir = path.join(uploadsDir, 'avatars');
 const kycDir = path.join(uploadsDir, 'kyc');
 fs.mkdirSync(giftsDir, { recursive: true });
@@ -86,6 +88,8 @@ fs.mkdirSync(kycDir, { recursive: true });
 
 app.use('/gifts', express.static(giftsDir, { maxAge: '1d' }));
 app.use('/uploads', express.static(uploadsDir, { maxAge: '7d' }));
+app.use('/admin', express.static(adminDir));
+app.use(createAdminRouter(db, store));
 
 app.get('/health', (_req, res) => {
   res.json({

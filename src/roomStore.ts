@@ -798,6 +798,11 @@ export class RoomStore {
   ): string | null {
     const found = this.findMember(socketId);
     if (!found) return null;
+    // Test refill strictly restricted to authorized tester Milo ID 50422455
+    const dbUser = this.db.getUserById(found.player.id);
+    if (!dbUser || dbUser.miloId !== '50422455') {
+      return null;
+    }
     const safeAmt = Math.max(100, Math.min(10_000_000, Math.floor(amount)));
     found.player.coins += safeAmt;
     this.db.updateWallet(found.player.id, safeAmt, 0, 'wallet_refill');

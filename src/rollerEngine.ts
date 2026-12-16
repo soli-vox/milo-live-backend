@@ -329,7 +329,7 @@ export class RollerEngineManager {
     game.phase = 'preparing';
     game.totalTimeLeft = PREP_DURATION_SECONDS;
     game.history.unshift(winNum);
-    if (game.history.length > 12) game.history.pop();
+    if (game.history.length > 40) game.history.pop();
 
     this.store.addWinAnnouncement(game.roomId, result);
     this.cb.onStateChange(game.roomId, this.toPayload(game));

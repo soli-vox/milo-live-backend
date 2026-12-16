@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Milo Live — Gyanii InfoTech Admin Control Panel</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: 'Segoe UI', system-ui, sans-serif; background: #0B0816; color: #F8FAFC; }
+  header { background: linear-gradient(135deg, #1E1B4B, #4C1D95); padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; }
+  header h1 { margin: 0; font-size: 18px; color: #FEF08A; }
+  header span { font-size: 12px; color: #CBD5E1; }
+  .wrap { max-width: 1120px; margin: 20px auto; padding: 0 16px 40px; }
+  .auth-box { max-width: 420px; margin: 60px auto; background: #151127; border: 1px solid #334155; border-radius: 16px; padding: 24px; }
+  .auth-box input { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid #475569; background: #0F172A; color: #fff; margin: 10px 0 14px; }
+  .btn { background: linear-gradient(135deg, #8B5CF6, #F43F5E); color: #fff; border: none; padding: 9px 16px; border-radius: 10px; font-weight: 700; cursor: pointer; }
+  .btn-ok { background: #10B981; padding: 5px 10px; font-size: 12px; }
+  .btn-no { background: #F43F5E; padding: 5px 10px; font-size: 12px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 20px; }
+  .card { background: #151127; border: 1px solid #2D264B; border-radius: 14px; padding: 14px; }
+  .kpi-label { font-size: 11px; text-transform: uppercase; color: #94A3B8; font-weight: 700; }
+  .kpi-val { font-size: 22px; font-weight: 900; color: #FEF08A; margin-top: 4px; }
+  h2 { font-size: 15px; color: #E2E8F0; margin: 18px 0 10px; }
+  table { width: 100%; border-collapse: collapse; background: #151127; border-radius: 12px; overflow: hidden; font-size: 13px; }
+  th { background: #1E1B4B; color: #FEF08A; text-align: left; padding: 9px 10px; }
+  td { padding: 8px 10px; border-top: 1px solid #262040; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 780px) { .grid-2 { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>👑 Milo Live — Web Admin Control Panel</h1>
+    <span>Gyanii InfoTech • Real-Time Economy, Traders &amp; Monthly Hall of Fame</span>
+  </div>
+  <button class="btn" id="refreshBtn" style="display:none" onclick="loadOverview()">↻ Refresh</button>
+</header>
+
+<div class="wrap">
+  <div id="loginView" class="auth-box">
+    <h2 style="margin-top:0">Admin Sign In</h2>
+    <p style="font-size:12px;color:#94A3B8">Enter your Gyanii InfoTech Admin Secret Key (default: <code>gyanii-admin-2026</code>, configurable via Render <code>ADMIN_SECRET</code> env var).</p>
+    <input type="password" id="secretInput" placeholder="Admin Secret Key" />
+    <button class="btn" style="width:100%" onclick="signIn()">Unlock Admin Panel</button>
+    <p id="loginErr" style="color:#FDA4AF;font-size:12px;margin-top:10px"></p>
+  </div>
+
+  <div id="dashView" style="display:none">
+    <div class="kpis" id="kpiGrid"></div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h2>📋 Pending Trader Applications</h2>
+        <div id="appsBox"></div>
+      </div>
+      <div class="card">
+        <h2>💎 Pending Binance Wholesale Orders</h2>
+        <div id="wholesaleBox"></div>
+      </div>
+    </div>
+
+    <div class="grid-2" style="margin-top:14px">
+      <div class="card">
+        <h2>👑 Monthly Hall of Fame — Charm Queens (Verified)</h2>
+        <div id="queensBox"></div>
+      </div>
+      <div class="card">
+        <h2>💎 Monthly Hall of Fame — Wealth Kings (Verified)</h2>
+        <div id="kingsBox"></div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:14px">
+      <h2>🎉 Active Party Rooms</h2>
+      <div id="roomsBox"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+let ADMIN_KEY = sessionStorage.getItem('milo_admin_key') || '';
+if (ADMIN_KEY) { loadOverview(); }
+
+async function signIn() {
+  ADMIN_KEY = document.getElementById('secretInput').value.trim();
+  const ok = await loadOverview();
+  if (ok) {
+    sessionStorage.setItem('milo_admin_key', ADMIN_KEY);
+  } else {
+    document.getElementById('loginErr').textContent = 'Invalid Admin Secret Key.';
+  }
+}
+
+async function api(path, method = 'GET', body = null) {
+  const res = await fetch(path, {
+    method,
+    headers: { 'Content-Type': 'application/json', 'x-admin-key': ADMIN_KEY },
+    body: body ? JSON.stringify(body) : null,
+  });
+  return res.json();
+}
+
+async function loadOverview() {
+  const data = await api('/admin/api/overview');
+  if (!data.ok) return false;
+  document.getElementById('loginView').style.display = 'none';
+  document.getElementById('dashView').style.display = 'block';
+  document.getElementById('refreshBtn').style.display = 'inline-block';
+
+  const k = data.kpis;
+  document.getElementById('kpiGrid').innerHTML = [
+    ['Active Rooms', k.activeRooms],
+    ['Online Players', k.onlinePlayers],
+    ['Lucky Pool (Coins)', k.luckyPoolCoins.toLocaleString()],
+    ['Hall of Fame 15% Pool', k.hallOfFamePoolCoins.toLocaleString()],
+    ['Call Coins (Month)', k.totalCallCoinsMonth.toLocaleString()],
+    ['Verified Traders', k.verifiedTradersCount],
+  ].map(([l, v]) => `<div class="card"><div class="kpi-label">${l}</div><div class="kpi-val">${v}</div></div>`).join('');
+
+  document.getElementById('appsBox').innerHTML = data.pendingApps.length === 0
+    ? '<p style="color:#94A3B8;font-size:12px">No pending applications.</p>'
+    : `<table><tr><th>User</th><th>Country</th><th>Action</th></tr>${data.pendingApps.map(a =>
+        `<tr><td>${a.username} (${a.miloId})</td><td>${a.countryCode}</td><td>
+          <button class="btn btn-ok" onclick="reviewTrader('${a.id}', true)">Approve</button>
+          <button class="btn btn-no" onclick="reviewTrader('${a.id}', false)">Reject</button>
+        </td></tr>`).join('')}</table>`;
+
+  document.getElementById('wholesaleBox').innerHTML = data.pendingWholesale.length === 0
+    ? '<p style="color:#94A3B8;font-size:12px">No pending Binance wholesale orders.</p>'
+    : `<table><tr><th>Trader</th><th>Coins</th><th>Action</th></tr>${data.pendingWholesale.map(w =>
+        `<tr><td>${w.traderId}</td><td>${(w.requestedCoins + w.bonusCoins).toLocaleString()}</td><td>
+          <button class="btn btn-ok" onclick="approveWholesale('${w.id}')">Approve & Credit</button>
+        </td></tr>`).join('')}</table>`;
+
+  const renderHof = (list) => list.length === 0
+    ? '<p style="color:#94A3B8;font-size:12px">No verified rankings yet.</p>'
+    : `<table><tr><th>#</th><th>User</th><th>Score</th></tr>${list.map(e =>
+        `<tr><td>#${e.rank}</td><td>${e.countryFlag} ${e.username} ✅</td><td>${e.score.toLocaleString()}</td></tr>`).join('')}</table>`;
+
+  document.getElementById('queensBox').innerHTML = renderHof(data.hallOfFame.charmQueens);
+  document.getElementById('kingsBox').innerHTML = renderHof(data.hallOfFame.wealthKings);
+
+  document.getElementById('roomsBox').innerHTML =
+    `<table><tr><th>Room</th><th>Host</th><th>Vibe</th><th>Seats</th><th>Online</th></tr>${data.rooms.map(r =>
+      `<tr><td>${r.title}</td><td>${r.countryFlag} ${r.hostName}</td><td>${r.vibeTag}</td><td>${r.occupiedSeats}/${r.maxSeats}</td><td>${r.onlineCount}</td></tr>`).join('')}</table>`;
+
+  return true;
+}
+
+async function reviewTrader(id, approve) {
+  await api(`/admin/api/traders/${id}/review`, 'POST', { approve, tier: 'bronze' });
+  loadOverview();
+}
+
+async function approveWholesale(id) {
+  await api(`/admin/api/wholesale/${id}/approve`, 'POST', {});
+  loadOverview();
+}
+</script>
+</body>
+</html>
