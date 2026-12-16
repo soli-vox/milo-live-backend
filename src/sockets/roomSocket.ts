@@ -9,6 +9,25 @@ export function registerRoomSockets(
   store: RoomStore,
 ): void {
   const socketToUserId = new Map<string, string>();
+  const rtcChannels = new Map<string, Set<string>>();
+
+  const leaveRtcChannel = (socketId: string, channelId: string): void => {
+    const set = rtcChannels.get(channelId);
+    if (!set || !set.delete(socketId)) return;
+    if (set.size === 0) {
+      rtcChannels.delete(channelId);
+    } else {
+      for (const peerId of set) {
+        io.to(peerId).emit('rtc:peer-left', { channelId, peerId: socketId });
+      }
+    }
+  };
+
+  const leaveAllRtcChannels = (socketId: string): void => {
+    for (const channelId of Array.from(rtcChannels.keys())) {
+      leaveRtcChannel(socketId, channelId);
+    }
+  };
 
   const broadcastRoomState = (roomId: string): void => {
     const state = store.getRoomState(roomId);
@@ -213,7 +232,70 @@ export function registerRoomSockets(
       if (typeof ack === 'function') ack({ ok });
     });
 
+    // ── WebRTC Voice & Video Signaling (Party, Live & 1-on-1 Calls) ──
+    socket.on('rtc:join', (payload, ack) => {
+      const channelId = String(payload?.channelId ?? '').trim();
+      if (!channelId) {
+        if (typeof ack === 'function') ack({ ok: false, peers: [] });
+        return;
+      }
+      const set = rtcChannels.get(channelId) ?? new Set<string>();
+      const existingPeers = Array.from(set).filter((id) => id !== socket.id);
+      set.add(socket.id);
+      rtcChannels.set(channelId, set);
+      for (const peerId of existingPeers) {
+        io.to(peerId).emit('rtc:peer-joined', { channelId, peerId: socket.id });
+      }
+      if (typeof ack === 'function') {
+        ack({ ok: true, selfId: socket.id, peers: existingPeers });
+      }
+    });
+
+    socket.on('rtc:leave', (payload) => {
+      const channelId = String(payload?.channelId ?? '').trim();
+      if (channelId) {
+        leaveRtcChannel(socket.id, channelId);
+      } else {
+        leaveAllRtcChannels(socket.id);
+      }
+    });
+
+    socket.on('rtc:offer', (payload) => {
+      const targetId = String(payload?.targetId ?? '');
+      if (!targetId) return;
+      io.to(targetId).emit('rtc:offer', {
+        fromId: socket.id,
+        channelId: String(payload?.channelId ?? ''),
+        sdp: payload?.sdp,
+        type: payload?.type,
+      });
+    });
+
+    socket.on('rtc:answer', (payload) => {
+      const targetId = String(payload?.targetId ?? '');
+      if (!targetId) return;
+      io.to(targetId).emit('rtc:answer', {
+        fromId: socket.id,
+        channelId: String(payload?.channelId ?? ''),
+        sdp: payload?.sdp,
+        type: payload?.type,
+      });
+    });
+
+    socket.on('rtc:ice', (payload) => {
+      const targetId = String(payload?.targetId ?? '');
+      if (!targetId) return;
+      io.to(targetId).emit('rtc:ice', {
+        fromId: socket.id,
+        channelId: String(payload?.channelId ?? ''),
+        candidate: payload?.candidate,
+        sdpMid: payload?.sdpMid,
+        sdpMLineIndex: payload?.sdpMLineIndex,
+      });
+    });
+
     socket.on('disconnect', (reason) => {
+      leaveAllRtcChannels(socket.id);
       socketToUserId.delete(socket.id);
       const left = store.leaveRoom(socket.id);
       if (left) {
