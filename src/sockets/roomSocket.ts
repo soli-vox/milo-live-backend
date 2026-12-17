@@ -181,6 +181,16 @@ export function registerRoomSockets(
         text: `⭐ Lv${joined.player.level} ${joined.player.name} joined the room`,
         colorHex: '#8B5CF6',
       });
+      const dbJoined = socketToUserId.get(socket.id)
+        ? db.getUserById(socketToUserId.get(socket.id)!)
+        : null;
+      io.to(joined.roomId).emit('room:entrance', {
+        playerId: joined.playerId,
+        name: joined.player.name,
+        level: joined.player.level,
+        countryFlag: joined.player.countryFlag,
+        isTrader: dbJoined?.traderStatus === 'verified',
+      });
       monitor.record({
         category: 'ROOM',
         miloId: resolveMiloId(socketToUserId.get(socket.id), joined.playerId.slice(0, 8)),
@@ -209,9 +219,77 @@ export function registerRoomSockets(
       }
     });
 
-    socket.on('seat:request', () => {
-      const roomId = store.setSeated(socket.id, true);
-      if (roomId) broadcastRoomState(roomId);
+    socket.on('seat:request', (payload, ack) => {
+      const seatIndex =
+        typeof payload?.seatIndex === 'number' ? payload.seatIndex : undefined;
+      const res = store.requestEmptySeat(socket.id, seatIndex);
+      if (res.ok && res.roomId) {
+        broadcastRoomState(res.roomId);
+        if (!res.directSeated) {
+          io.to(res.roomId).emit('room:banner', {
+            text: `✋ ${res.playerName} requested an empty seat`,
+            colorHex: '#38BDF8',
+          });
+        }
+      }
+      if (typeof ack === 'function') ack(res);
+    });
+
+    socket.on('seat:invite', (payload, ack) => {
+      const targetId = String(payload?.targetId ?? '');
+      const seatIndex =
+        typeof payload?.seatIndex === 'number' ? payload.seatIndex : undefined;
+      const res = store.inviteToSeat(socket.id, targetId, seatIndex);
+      if (res.ok && res.targetSocketId) {
+        io.to(res.targetSocketId).emit('seat:invited', {
+          roomId: res.roomId,
+          inviterName: res.inviterName,
+          inviterRole: res.inviterRole,
+          seatIndex,
+        });
+      }
+      if (typeof ack === 'function') ack({ ok: res.ok, error: res.error });
+    });
+
+    socket.on('seat:invite_respond', (payload, ack) => {
+      const accept = payload?.accept === true;
+      const res = store.respondSeatInvite(socket.id, accept);
+      if (res.ok && res.roomId) {
+        broadcastRoomState(res.roomId);
+        if (res.accepted) {
+          io.to(res.roomId).emit('room:banner', {
+            text: `🎙️ ${res.playerName} joined a seat!`,
+            colorHex: '#10B981',
+          });
+        }
+      }
+      if (typeof ack === 'function') ack(res);
+    });
+
+    socket.on('seat:request_review', (payload, ack) => {
+      const targetId = String(payload?.targetId ?? '');
+      const approve = payload?.approve === true;
+      const res = store.reviewSeatRequest(socket.id, targetId, approve);
+      if (res.ok && res.roomId) {
+        broadcastRoomState(res.roomId);
+      }
+      if (typeof ack === 'function') ack({ ok: res.ok, error: res.error });
+    });
+
+    socket.on('room:cohost', (payload, ack) => {
+      const targetId = String(payload?.targetId ?? '');
+      const assign = payload?.assign === true;
+      const res = store.assignCoHost(socket.id, targetId, assign);
+      if (res.ok && res.roomId) {
+        broadcastRoomState(res.roomId);
+        io.to(res.roomId).emit('room:banner', {
+          text: assign
+            ? `🛡️ ${res.targetName} is now a Co-Host!`
+            : `🛡️ ${res.targetName} removed as Co-Host`,
+          colorHex: '#8B5CF6',
+        });
+      }
+      if (typeof ack === 'function') ack({ ok: res.ok, error: res.error });
     });
 
     socket.on('seat:leave', () => {
@@ -230,19 +308,42 @@ export function registerRoomSockets(
 
     socket.on('seat:moderate', (payload, ack) => {
       const targetId = String(payload?.targetId ?? '');
-      const action = payload?.action === 'kick' ? 'kick' : 'mute';
+      const rawAction = String(payload?.action ?? 'mute');
+      const action =
+        rawAction === 'kick' ||
+        rawAction === 'remove_seat' ||
+        rawAction === 'kick_room' ||
+        rawAction === 'ban_room'
+          ? rawAction
+          : 'mute';
       const res = store.moderateSeat(socket.id, targetId, action);
       if (res.ok && res.roomId) {
+        if ((action === 'kick_room' || action === 'ban_room') && res.targetSocketId) {
+          io.to(res.targetSocketId).emit('room:kicked', {
+            roomId: res.roomId,
+            banned: action === 'ban_room',
+            reason:
+              action === 'ban_room'
+                ? 'You have been banned from this room.'
+                : 'You were kicked from this party session.',
+          });
+          io.sockets.sockets.get(res.targetSocketId)?.leave(res.roomId);
+        }
         broadcastRoomState(res.roomId);
+        const label =
+          action === 'ban_room'
+            ? `🚫 ${res.targetName} was banned from this room`
+            : action === 'kick_room'
+              ? `👢 ${res.targetName} was kicked from the party`
+              : action === 'kick' || action === 'remove_seat'
+                ? `🛡️ ${res.targetName} was removed from seat`
+                : `🔇 ${res.targetName} was muted`;
         io.to(res.roomId).emit('room:banner', {
-          text:
-            action === 'kick'
-              ? `🛡️ Host removed ${res.targetName} from seat`
-              : `🔇 Host muted ${res.targetName}`,
-          colorHex: '#F59E0B',
+          text: label,
+          colorHex: action === 'ban_room' ? '#F43F5E' : '#F59E0B',
         });
       }
-      if (typeof ack === 'function') ack({ ok: res.ok });
+      if (typeof ack === 'function') ack({ ok: res.ok, error: res.error });
     });
 
     socket.on('luckybag:drop', (payload, ack) => {

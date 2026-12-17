@@ -136,6 +136,7 @@ export interface ServerPlayer {
   coins: number;
   beans: number;
   isHost: boolean;
+  isCoHost?: boolean;
   isSeated: boolean;
   camOn: boolean;
   micOn: boolean;
@@ -175,12 +176,21 @@ export interface RoomSummary {
   isPlayingRoller: boolean;
 }
 
+export interface SeatRequestItem {
+  playerId: string;
+  name: string;
+  countryFlag: string;
+  level: number;
+  seatIndex?: number;
+}
+
 export interface RoomStatePayload {
   room: RoomSummary;
   seats: ServerPlayer[];
   allPlayers: ServerPlayer[];
   messages: ServerChatMessage[];
   roomTotalBeans: number;
+  seatRequests?: SeatRequestItem[];
 }
 
 export interface ServerBet {

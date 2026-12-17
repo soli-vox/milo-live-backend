@@ -12,6 +12,7 @@ import {
   MAX_SEATS,
   RoomStatePayload,
   RoomSummary,
+  SeatRequestItem,
   ServerChatMessage,
   ServerPlayer,
   ServerRoundResult,
@@ -41,6 +42,11 @@ interface LiveRoom {
   messages: ServerChatMessage[];
   msgSeq: number;
   seatSeq: number;
+  coHostIds: Set<string>;
+  bannedUserIds: Set<string>;
+  kickedUserIds: Set<string>;
+  seatRequests: Map<string, SeatRequestItem>;
+  pendingInvites: Map<string, { invitedBy: string; seatIndex?: number }>;
 }
 
 export interface GiftEventPayload {
@@ -136,14 +142,11 @@ export class RoomStore {
     level: number,
   ): void {
     const dbUser = this.db.getUserById(`host_${id}`);
+    // 2 dummy seated guests (+ Host = 3 occupied seats, leaving 5 empty slots for testing)
     const seatedBotSpecs: Array<[string, string, number, string, number, boolean]> = [
       ['KAI', '#38BDF8', 85, '🇰🇷', 12, true],
       ['LUNA', '#F43F5E', 60, '🇺🇸', 10, true],
-      ['MAX', '#10B981', 42, '🇬🇧', 9, true],
-      ['RYAN', '#8B5CF6', 28, '🇨🇦', 8, true],
-      ['SIA', '#F59E0B', 16, '🇯🇵', 7, true],
-      ['MAYA', '#14B8A6', 9, '🇦🇺', 6, true],
-      // Unseated spectators who also play Roller!
+      // Unseated audience players who can be pulled to seats or bet in Roller!
       ['ZARA', '#D946EF', 0, '🇫🇷', 5, false],
       ['LEO', '#38BDF8', 0, '🇩🇪', 5, false],
       ['MILA', '#F43F5E', 0, '🇧🇷', 6, false],
@@ -211,6 +214,11 @@ export class RoomStore {
       ],
       msgSeq: 2,
       seatSeq: players.length,
+      coHostIds: new Set<string>(),
+      bannedUserIds: new Set<string>(),
+      kickedUserIds: new Set<string>(),
+      seatRequests: new Map<string, SeatRequestItem>(),
+      pendingInvites: new Map<string, { invitedBy: string; seatIndex?: number }>(),
     };
     this.rooms.set(id, room);
   }
@@ -282,21 +290,205 @@ export class RoomStore {
   public moderateSeat(
     hostSocketId: string,
     targetPlayerId: string,
-    action: 'mute' | 'kick',
-  ): { ok: boolean; roomId?: string; targetName?: string } {
+    action: 'mute' | 'kick' | 'remove_seat' | 'kick_room' | 'ban_room',
+  ): {
+    ok: boolean;
+    roomId?: string;
+    targetName?: string;
+    targetSocketId?: string;
+    error?: string;
+  } {
     const found = this.findMember(hostSocketId);
-    if (!found || !found.player.isHost) return { ok: false };
+    if (!found) return { ok: false, error: 'Not in room.' };
+    const actor = found.player;
+    const isCoHost = found.room.coHostIds.has(actor.id);
+    if (!actor.isHost && !isCoHost) {
+      return { ok: false, error: 'Only Host or Co-Host can moderate.' };
+    }
     const target = found.room.players.find((p) => p.id === targetPlayerId);
-    if (!target || target.isHost) return { ok: false };
+    if (!target || target.isHost) {
+      return { ok: false, error: 'Cannot moderate Host.' };
+    }
+    if (!actor.isHost && found.room.coHostIds.has(target.id)) {
+      return { ok: false, error: 'Co-Host cannot moderate another Co-Host.' };
+    }
+
+    const targetSocketId = target.socketId;
+    const targetName = target.name;
     if (action === 'mute') {
       target.micOn = false;
       target.isSpeaking = false;
-    } else if (action === 'kick') {
+    } else if (action === 'kick' || action === 'remove_seat') {
       target.isSeated = false;
       target.micOn = false;
       target.isSpeaking = false;
+    } else if (action === 'kick_room' || action === 'ban_room') {
+      found.room.players = found.room.players.filter((p) => p.id !== target.id);
+      found.room.coHostIds.delete(target.id);
+      found.room.seatRequests.delete(target.id);
+      found.room.pendingInvites.delete(target.id);
+      this.socketToMember.delete(targetSocketId);
+      if (action === 'ban_room') {
+        found.room.bannedUserIds.add(target.id);
+      } else {
+        // Session-scoped kick: cleared automatically if Host reopens a new party!
+        found.room.kickedUserIds.add(target.id);
+      }
+    }
+    return { ok: true, roomId: found.room.id, targetName, targetSocketId };
+  }
+
+  public assignCoHost(
+    hostSocketId: string,
+    targetPlayerId: string,
+    assign: boolean,
+  ): { ok: boolean; roomId?: string; targetName?: string; error?: string } {
+    const found = this.findMember(hostSocketId);
+    if (!found || !found.player.isHost) {
+      return { ok: false, error: 'Only the Room Host can assign Co-Hosts.' };
+    }
+    const target = found.room.players.find((p) => p.id === targetPlayerId);
+    if (!target || target.isHost) {
+      return { ok: false, error: 'Target player not found.' };
+    }
+    if (assign) {
+      if (
+        !found.room.coHostIds.has(target.id) &&
+        found.room.coHostIds.size >= 3
+      ) {
+        return { ok: false, error: 'Maximum 3 Co-Hosts allowed per party.' };
+      }
+      found.room.coHostIds.add(target.id);
+      target.isCoHost = true;
+    } else {
+      found.room.coHostIds.delete(target.id);
+      target.isCoHost = false;
     }
     return { ok: true, roomId: found.room.id, targetName: target.name };
+  }
+
+  public requestEmptySeat(
+    socketId: string,
+    seatIndex?: number,
+  ): {
+    ok: boolean;
+    directSeated?: boolean;
+    roomId?: string;
+    playerName?: string;
+    error?: string;
+  } {
+    const found = this.findMember(socketId);
+    if (!found) return { ok: false, error: 'Not in room.' };
+    const { room, player } = found;
+    if (player.isSeated) return { ok: true, directSeated: true, roomId: room.id };
+    if (this.getOrderedSeats(room).length >= MAX_SEATS) {
+      return { ok: false, error: 'All seats are currently full.' };
+    }
+    // Host & Co-Hosts can sit directly on any empty seat!
+    if (player.isHost || room.coHostIds.has(player.id)) {
+      player.isSeated = true;
+      player.seatOrder = seatIndex ?? room.seatSeq++;
+      room.seatRequests.delete(player.id);
+      return {
+        ok: true,
+        directSeated: true,
+        roomId: room.id,
+        playerName: player.name,
+      };
+    }
+    room.seatRequests.set(player.id, {
+      playerId: player.id,
+      name: player.name,
+      countryFlag: player.countryFlag,
+      level: player.level,
+      seatIndex,
+    });
+    return {
+      ok: true,
+      directSeated: false,
+      roomId: room.id,
+      playerName: player.name,
+    };
+  }
+
+  public inviteToSeat(
+    actorSocketId: string,
+    targetPlayerId: string,
+    seatIndex?: number,
+  ): {
+    ok: boolean;
+    roomId?: string;
+    targetSocketId?: string;
+    inviterName?: string;
+    inviterRole?: string;
+    error?: string;
+  } {
+    const found = this.findMember(actorSocketId);
+    if (!found) return { ok: false, error: 'Not in room.' };
+    const { room, player: actor } = found;
+    const isCoHost = room.coHostIds.has(actor.id);
+    if (!actor.isHost && !isCoHost) {
+      return { ok: false, error: 'Only Host or Co-Host can pull players to seats.' };
+    }
+    if (this.getOrderedSeats(room).length >= MAX_SEATS) {
+      return { ok: false, error: 'All seats are full.' };
+    }
+    const target = room.players.find((p) => p.id === targetPlayerId);
+    if (!target) return { ok: false, error: 'Player not found in room.' };
+    if (target.isSeated) return { ok: false, error: 'Player is already seated.' };
+
+    room.pendingInvites.set(target.id, {
+      invitedBy: actor.name,
+      seatIndex,
+    });
+    return {
+      ok: true,
+      roomId: room.id,
+      targetSocketId: target.socketId,
+      inviterName: actor.name,
+      inviterRole: actor.isHost ? 'Host' : 'Co-Host',
+    };
+  }
+
+  public respondSeatInvite(
+    socketId: string,
+    accept: boolean,
+  ): { ok: boolean; roomId?: string; playerName?: string; accepted?: boolean } {
+    const found = this.findMember(socketId);
+    if (!found) return { ok: false };
+    const { room, player } = found;
+    const inv = room.pendingInvites.get(player.id);
+    room.pendingInvites.delete(player.id);
+    room.seatRequests.delete(player.id);
+    if (accept && inv && this.getOrderedSeats(room).length < MAX_SEATS) {
+      player.isSeated = true;
+      player.seatOrder = inv.seatIndex ?? room.seatSeq++;
+      return { ok: true, roomId: room.id, playerName: player.name, accepted: true };
+    }
+    return { ok: true, roomId: room.id, playerName: player.name, accepted: false };
+  }
+
+  public reviewSeatRequest(
+    actorSocketId: string,
+    targetPlayerId: string,
+    approve: boolean,
+  ): { ok: boolean; roomId?: string; targetName?: string; error?: string } {
+    const found = this.findMember(actorSocketId);
+    if (!found) return { ok: false, error: 'Not in room.' };
+    const { room, player: actor } = found;
+    if (!actor.isHost && !room.coHostIds.has(actor.id)) {
+      return { ok: false, error: 'Only Host or Co-Host can review seat requests.' };
+    }
+    const req = room.seatRequests.get(targetPlayerId);
+    room.seatRequests.delete(targetPlayerId);
+    if (!req) return { ok: false, error: 'Request no longer pending.' };
+    const target = room.players.find((p) => p.id === targetPlayerId);
+    if (!target) return { ok: false, error: 'Player left the room.' };
+    if (approve && this.getOrderedSeats(room).length < MAX_SEATS) {
+      target.isSeated = true;
+      target.seatOrder = req.seatIndex ?? room.seatSeq++;
+    }
+    return { ok: true, roomId: room.id, targetName: target.name };
   }
 
   public getRoomState(roomId: string): RoomStatePayload | null {
@@ -309,9 +501,13 @@ export class RoomStore {
     return {
       room: this.toSummary(room),
       seats,
-      allPlayers: room.players,
+      allPlayers: room.players.map((p) => ({
+        ...p,
+        isCoHost: room.coHostIds.has(p.id),
+      })),
       messages: room.messages,
       roomTotalBeans,
+      seatRequests: Array.from(room.seatRequests.values()),
     };
   }
 
@@ -390,6 +586,11 @@ export class RoomStore {
       ],
       msgSeq: 2,
       seatSeq: 1,
+      coHostIds: new Set<string>(),
+      bannedUserIds: new Set<string>(),
+      kickedUserIds: new Set<string>(),
+      seatRequests: new Map<string, SeatRequestItem>(),
+      pendingInvites: new Map<string, { invitedBy: string; seatIndex?: number }>(),
     };
 
     this.rooms.set(id, room);
@@ -421,10 +622,13 @@ export class RoomStore {
       (params.userName.trim().toUpperCase().slice(0, 10) || 'GUEST');
     const playerId = dbUser?.id ?? `u_${params.socketId.slice(0, 8)}`;
 
+    if (room.bannedUserIds.has(playerId) || room.kickedUserIds.has(playerId)) {
+      return null;
+    }
+
     // Deduplicate if user reconnects on another socket
     room.players = room.players.filter((p) => p.id !== playerId);
 
-    const hasOpenSeat = this.getOrderedSeats(room).length < MAX_SEATS;
     const seatOrder = room.seatSeq++;
 
     const player: ServerPlayer = {
@@ -435,14 +639,16 @@ export class RoomStore {
       coins: dbUser?.coins ?? this.clampCoins(params.startingCoins),
       beans: dbUser?.beans ?? 0,
       isHost: false,
-      isSeated: hasOpenSeat,
-      camOn: true,
+      isCoHost: room.coHostIds.has(playerId),
+      // Players always join as Audience first — Host/Co-Host pulls them or they request an empty seat!
+      isSeated: false,
+      camOn: false,
       micOn: true,
       isSpeaking: false,
       seatOrder,
       countryFlag: dbUser?.countryFlag ?? params.countryFlag ?? '🇬🇧',
       avatarUrl: dbUser?.avatarUrl ?? '',
-      level: dbUser?.level ?? 7,
+      level: dbUser?.level ?? 1,
       lastNet: null,
     };
 
