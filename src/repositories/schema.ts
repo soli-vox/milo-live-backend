@@ -35,6 +35,7 @@ export interface UserRecord {
   videoRate: number;
   dailyClaimedToday: boolean;
   welcomeBonusClaimed: boolean;
+  isBanned: boolean;
 }
 
 export interface LedgerEntry {
@@ -82,6 +83,7 @@ export interface RawUserRow {
   video_rate: number | null;
   last_daily_claim: string | null;
   welcome_bonus_claimed: number | null;
+  is_banned?: number | null;
 }
 
 export function todayUtc(): string {
@@ -141,6 +143,7 @@ export function toUserRecord(row: RawUserRow): UserRecord {
     videoRate: Number(row.video_rate ?? 1200),
     dailyClaimedToday: row.last_daily_claim === todayUtc(),
     welcomeBonusClaimed: (row.welcome_bonus_claimed ?? 0) === 1,
+    isBanned: (row.is_banned ?? 0) === 1,
   };
 }
 
@@ -365,6 +368,7 @@ export function initSchema(db: DatabaseSync): void {
     'ALTER TABLE users ADD COLUMN call_enabled INTEGER NOT NULL DEFAULT 0',
     'ALTER TABLE users ADD COLUMN voice_rate INTEGER NOT NULL DEFAULT 600',
     'ALTER TABLE users ADD COLUMN video_rate INTEGER NOT NULL DEFAULT 1200',
+    'ALTER TABLE users ADD COLUMN is_banned INTEGER NOT NULL DEFAULT 0',
     'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_milo_id ON users(milo_id)',
   ]) {
     try {

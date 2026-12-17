@@ -222,6 +222,29 @@ export function createAdminRouter(
     },
   );
 
+  router.post('/admin/api/users/:userId/ban', requireAdminKey, (req, res) => {
+    const userId = String(req.params.userId ?? '');
+    const banned = req.body?.banned === true;
+    const updated = db.admin.setBanned(userId, banned);
+    if (!updated) {
+      res.status(404).json({ ok: false, error: 'User not found.' });
+      return;
+    }
+    monitor.record({
+      category: 'ADMIN',
+      miloId: updated.miloId || updated.id.slice(0, 8),
+      playerName: updated.username,
+      broad: 'Admin Console',
+      action: banned ? '🚫 Account Suspended' : '✅ Account Restored',
+      spentCoins: 0,
+      hasReturn: false,
+      returnCoins: 0,
+      returnLabel: banned ? 'BANNED' : 'ACTIVE',
+      beansDelta: 0,
+    });
+    res.json({ ok: true, user: updated });
+  });
+
   router.post(
     '/admin/api/traders/:userId/review',
     requireAdminKey,

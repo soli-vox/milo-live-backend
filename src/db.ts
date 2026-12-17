@@ -38,7 +38,9 @@ export class RollerDb {
 
   constructor(dbFilePath?: string) {
     const resolved =
-      dbFilePath ?? path.resolve(process.cwd(), 'data', 'roller.db');
+      dbFilePath ??
+      process.env.DB_PATH ??
+      path.resolve(process.cwd(), 'data', 'roller.db');
     fs.mkdirSync(path.dirname(resolved), { recursive: true });
     this.db = new DatabaseSync(resolved);
     initSchema(this.db);

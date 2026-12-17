@@ -217,6 +217,13 @@ export class AdminRepository {
     return this.findUser(userId);
   }
 
+  public setBanned(userId: string, banned: boolean): UserRecord | null {
+    this.db
+      .prepare('UPDATE users SET is_banned = ? WHERE id = ?')
+      .run(banned ? 1 : 0, userId);
+    return this.findUser(userId);
+  }
+
   public listRecentAdminLedger(limit = 30): AdminLedgerRow[] {
     const rows = this.db
       .prepare(

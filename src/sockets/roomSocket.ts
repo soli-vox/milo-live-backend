@@ -228,6 +228,64 @@ export function registerRoomSockets(
       if (roomId) broadcastRoomState(roomId);
     });
 
+    socket.on('seat:moderate', (payload, ack) => {
+      const targetId = String(payload?.targetId ?? '');
+      const action = payload?.action === 'kick' ? 'kick' : 'mute';
+      const res = store.moderateSeat(socket.id, targetId, action);
+      if (res.ok && res.roomId) {
+        broadcastRoomState(res.roomId);
+        io.to(res.roomId).emit('room:banner', {
+          text:
+            action === 'kick'
+              ? `🛡️ Host removed ${res.targetName} from seat`
+              : `🔇 Host muted ${res.targetName}`,
+          colorHex: '#F59E0B',
+        });
+      }
+      if (typeof ack === 'function') ack({ ok: res.ok });
+    });
+
+    socket.on('luckybag:drop', (payload, ack) => {
+      const mem = store.getMember(socket.id);
+      if (!mem) {
+        if (typeof ack === 'function') ack({ ok: false });
+        return;
+      }
+      const totalCoins = Math.max(200, Math.min(100000, Math.floor(Number(payload?.totalCoins ?? 1000))));
+      const slots = Math.max(2, Math.min(20, Math.floor(Number(payload?.slots ?? 5))));
+      if (!store.spendCoins(mem.roomId, mem.player.id, totalCoins)) {
+        if (typeof ack === 'function') ack({ ok: false, error: 'Insufficient coins' });
+        return;
+      }
+      const bagId = `bag_${Date.now().toString(36)}`;
+      io.to(mem.roomId).emit('luckybag:active', {
+        bagId,
+        roomId: mem.roomId,
+        senderName: mem.player.name,
+        totalCoins,
+        slots,
+        expiresAt: Date.now() + 15000,
+      });
+      io.to(mem.roomId).emit('room:banner', {
+        text: `🧧 ${mem.player.name} dropped a ${totalCoins.toLocaleString()} Coins Lucky Bag!`,
+        colorHex: '#FBBF24',
+      });
+      monitor.record({
+        category: 'GIFT',
+        miloId: resolveMiloId(socketToUserId.get(socket.id), mem.player.id.slice(0, 8)),
+        playerName: mem.player.name,
+        broad: store.getRoomTitle(mem.roomId),
+        action: `🧧 Lucky Bag (${slots} slots)`,
+        spentCoins: totalCoins,
+        hasReturn: false,
+        returnCoins: 0,
+        returnLabel: 'ROOM DROP',
+        beansDelta: 0,
+      });
+      broadcastRoomState(mem.roomId);
+      if (typeof ack === 'function') ack({ ok: true, bagId });
+    });
+
     socket.on('chat:send', (payload) => {
       const roomId = store.sendChat(socket.id, String(payload?.text ?? ''));
       if (roomId) broadcastRoomState(roomId);

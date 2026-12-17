@@ -80,6 +80,13 @@ export function createAuthRouter(db: RollerDb, store: RoomStore): Router {
         identifier: String(req.body?.identifier ?? ''),
         password: String(req.body?.password ?? ''),
       });
+      if (result.user.isBanned) {
+        res.status(403).json({
+          ok: false,
+          error: 'This account has been suspended by Milo Live Admin.',
+        });
+        return;
+      }
       res.json({ ok: true, ...result, ...buildMePayload(db, store, result.user) });
     } catch (err) {
       res.status(401).json({

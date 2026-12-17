@@ -276,6 +276,9 @@
     z-index: 2;
   }
   .term-row:hover:not(.head) { background: rgba(16, 185, 129, 0.07); }
+  .term-row.whale { background: rgba(251, 191, 36, 0.12); border-left: 3px solid #FBBF24; }
+  .t-id-btn { color: #38BDF8; font-weight: 800; cursor: pointer; text-decoration: underline; }
+  .t-id-btn:hover { color: #FEF08A; }
   .t-time { color: #64748B; }
   .t-id { color: #38BDF8; font-weight: 700; }
   .t-broad { color: #C4B5FD; overflow: hidden; text-overflow: ellipsis; }
@@ -698,6 +701,7 @@ async function lookupUser() {
       <button class="btn btn-ok" onclick="toggleKyc('${u.id}', ${!u.faceVerified})">${u.faceVerified ? 'Revoke KYC' : '✅ Mark Face Verified'}</button>
       <button class="btn btn-gold" style="padding:6px 11px;font-size:12px" onclick="reviewTrader('${u.id}', true, 'gold')">👑 Make Gold Trader</button>
       <button class="btn btn-ghost" style="padding:6px 11px;font-size:12px" onclick="reviewTrader('${u.id}', true, 'bronze')">🛡️ Make Bronze Trader</button>
+      <button class="btn btn-no" onclick="toggleBan('${u.id}', ${!u.isBanned})">${u.isBanned ? '🔓 Unban Account' : '🚫 Suspend / Ban'}</button>
     </div>
   `;
 }
@@ -733,6 +737,15 @@ async function toggleKyc(userId, verified) {
   const res = await api(`/admin/api/users/${userId}/verify-kyc`, 'POST', { verified });
   if (res.ok) {
     toast(verified ? '✅ User marked Face Verified!' : 'KYC revoked.');
+    await lookupUser();
+    await loadAll();
+  }
+}
+
+async function toggleBan(userId, banned) {
+  const res = await api(`/admin/api/users/${userId}/ban`, 'POST', { banned });
+  if (res.ok) {
+    toast(banned ? '🚫 Account suspended!' : '🔓 Account restored!', banned);
     await lookupUser();
     await loadAll();
   }
@@ -873,17 +886,23 @@ function renderMonitor() {
     rows.innerHTML = '<div style="padding:14px 6px;color:#64748B">No live events captured yet — send a gift, place a Roller bet, or join a room in the Flutter app to see real-time telemetry here.</div>';
     return;
   }
-  rows.innerHTML = list.map((ev) => `
-    <div class="term-row">
+  rows.innerHTML = list.map((ev) => {
+    const isWhale = (ev.spentCoins >= 10000 || ev.returnCoins >= 10000);
+    const idSafe = escHtml(ev.miloId);
+    const clickableId = ev.miloId && ev.miloId !== 'ADMIN' && ev.miloId !== 'GUEST'
+      ? `<span class="t-id-btn" title="Click to inspect wallet" onclick="selectForCredit('${idSafe}', 'coins')">${idSafe}</span>`
+      : `<span class="t-id">${idSafe}</span>`;
+    return `
+    <div class="term-row${isWhale ? ' whale' : ''}">
       <span class="t-time">${fmtTime(ev.timestamp)}</span>
-      <span class="t-id">${escHtml(ev.miloId)}</span>
+      ${clickableId}
       <span class="t-broad" title="${escHtml(ev.broad)}">${escHtml(ev.broad)}</span>
       <span class="t-act" title="${escHtml(ev.action)}">${escHtml(ev.action)}</span>
       <span class="t-spend">${ev.spentCoins > 0 ? ev.spentCoins.toLocaleString() + 'c' : '-'}</span>
       <span class="${ev.hasReturn ? 't-yes' : 't-no'}">${ev.hasReturn ? 'YES' : 'NO'}</span>
       <span class="t-how">${escHtml(ev.returnLabel)}</span>
-    </div>
-  `).join('');
+    </div>`;
+  }).join('');
   const body = document.getElementById('monitorBody');
   if (body && !MONITOR_PAUSED) body.scrollTop = body.scrollHeight;
 }

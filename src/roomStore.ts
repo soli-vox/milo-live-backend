@@ -279,6 +279,26 @@ export class RoomStore {
     return { ok: true, title: room.title };
   }
 
+  public moderateSeat(
+    hostSocketId: string,
+    targetPlayerId: string,
+    action: 'mute' | 'kick',
+  ): { ok: boolean; roomId?: string; targetName?: string } {
+    const found = this.findMember(hostSocketId);
+    if (!found || !found.player.isHost) return { ok: false };
+    const target = found.room.players.find((p) => p.id === targetPlayerId);
+    if (!target || target.isHost) return { ok: false };
+    if (action === 'mute') {
+      target.micOn = false;
+      target.isSpeaking = false;
+    } else if (action === 'kick') {
+      target.isSeated = false;
+      target.micOn = false;
+      target.isSpeaking = false;
+    }
+    return { ok: true, roomId: found.room.id, targetName: target.name };
+  }
+
   public getRoomState(roomId: string): RoomStatePayload | null {
     const room = this.rooms.get(roomId);
     if (!room) return null;
