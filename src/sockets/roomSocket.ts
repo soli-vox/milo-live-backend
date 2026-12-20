@@ -310,6 +310,7 @@ export function registerRoomSockets(
       const targetId = String(payload?.targetId ?? '');
       const rawAction = String(payload?.action ?? 'mute');
       const action =
+        rawAction === 'unmute' ||
         rawAction === 'kick' ||
         rawAction === 'remove_seat' ||
         rawAction === 'kick_room' ||
@@ -337,10 +338,33 @@ export function registerRoomSockets(
               ? `👢 ${res.targetName} was kicked from the party`
               : action === 'kick' || action === 'remove_seat'
                 ? `🛡️ ${res.targetName} was removed from seat`
-                : `🔇 ${res.targetName} was muted`;
+                : action === 'unmute'
+                  ? `🎙️ ${res.targetName} was unmuted`
+                  : `🔇 ${res.targetName} was muted`;
         io.to(res.roomId).emit('room:banner', {
           text: label,
-          colorHex: action === 'ban_room' ? '#F43F5E' : '#F59E0B',
+          colorHex:
+            action === 'unmute'
+              ? '#10B981'
+              : action === 'ban_room'
+                ? '#F43F5E'
+                : '#F59E0B',
+        });
+        const actor = store.getMember(socket.id);
+        monitor.record({
+          category: 'ROOM',
+          miloId: resolveMiloId(
+            socketToUserId.get(socket.id),
+            actor?.player.id.slice(0, 8) ?? 'MOD',
+          ),
+          playerName: actor?.player.name ?? 'HOST',
+          broad: store.getRoomTitle(res.roomId),
+          action: label,
+          spentCoins: 0,
+          hasReturn: false,
+          returnCoins: 0,
+          returnLabel: action.toUpperCase(),
+          beansDelta: 0,
         });
       }
       if (typeof ack === 'function') ack({ ok: res.ok, error: res.error });

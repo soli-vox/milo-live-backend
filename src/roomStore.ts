@@ -290,7 +290,7 @@ export class RoomStore {
   public moderateSeat(
     hostSocketId: string,
     targetPlayerId: string,
-    action: 'mute' | 'kick' | 'remove_seat' | 'kick_room' | 'ban_room',
+    action: 'mute' | 'unmute' | 'kick' | 'remove_seat' | 'kick_room' | 'ban_room',
   ): {
     ok: boolean;
     roomId?: string;
@@ -318,6 +318,8 @@ export class RoomStore {
     if (action === 'mute') {
       target.micOn = false;
       target.isSpeaking = false;
+    } else if (action === 'unmute') {
+      target.micOn = true;
     } else if (action === 'kick' || action === 'remove_seat') {
       target.isSeated = false;
       target.micOn = false;
