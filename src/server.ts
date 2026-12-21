@@ -16,6 +16,7 @@ import { createCallRouter } from './routes/callRoutes';
 import { createDmRouter } from './routes/dmRoutes';
 import { createPaymentRouter } from './routes/paymentRoutes';
 import { createProfileRouter } from './routes/profileRoutes';
+import { createShopRouter } from './routes/shopRoutes';
 import { createSocialRouter } from './routes/socialRoutes';
 import { createTraderRouter } from './routes/traderRoutes';
 import { createWalletRouter } from './routes/walletRoutes';
@@ -127,6 +128,7 @@ app.use(
 );
 app.use(createTraderRouter({ db, store, requireAuth }));
 app.use(createBeansExchangeRouter({ db, store, requireAuth }));
+app.use(createShopRouter(db, store, monitor, requireAuth));
 app.use(createSocialRouter(db, store, requireAuth));
 
 const httpServer = http.createServer(app);

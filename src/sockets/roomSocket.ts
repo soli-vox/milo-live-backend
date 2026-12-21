@@ -14,6 +14,20 @@ export function registerRoomSockets(
 ): void {
   const socketToUserId = new Map<string, string>();
   const rtcChannels = new Map<string, Set<string>>();
+  const activeLuckyBags = new Map<
+    string,
+    {
+      bagId: string;
+      roomId: string;
+      senderName: string;
+      totalCoins: number;
+      remainingCoins: number;
+      totalSlots: number;
+      remainingSlots: number;
+      grabbers: Set<string>;
+      expiresAt: number;
+    }
+  >();
 
   const resolveMiloId = (userId?: string, fallback?: string): string => {
     if (userId) {
@@ -190,6 +204,7 @@ export function registerRoomSockets(
         level: joined.player.level,
         countryFlag: joined.player.countryFlag,
         isTrader: dbJoined?.traderStatus === 'verified',
+        activeRide: dbJoined?.activeRide ?? '',
       });
       monitor.record({
         category: 'ROOM',
@@ -383,13 +398,33 @@ export function registerRoomSockets(
         return;
       }
       const bagId = `bag_${Date.now().toString(36)}`;
+      const expiresAt = Date.now() + 15000;
+      const bag = {
+        bagId,
+        roomId: mem.roomId,
+        senderName: mem.player.name,
+        totalCoins,
+        remainingCoins: totalCoins,
+        totalSlots: slots,
+        remainingSlots: slots,
+        grabbers: new Set<string>(),
+        expiresAt,
+      };
+      activeLuckyBags.set(bagId, bag);
+      setTimeout(() => {
+        if (activeLuckyBags.delete(bagId)) {
+          io.to(mem.roomId).emit('luckybag:ended', { bagId, reason: 'expired' });
+        }
+      }, 15500);
       io.to(mem.roomId).emit('luckybag:active', {
         bagId,
         roomId: mem.roomId,
         senderName: mem.player.name,
         totalCoins,
+        remainingCoins: totalCoins,
         slots,
-        expiresAt: Date.now() + 15000,
+        remainingSlots: slots,
+        expiresAt,
       });
       io.to(mem.roomId).emit('room:banner', {
         text: `🧧 ${mem.player.name} dropped a ${totalCoins.toLocaleString()} Coins Lucky Bag!`,
@@ -409,6 +444,108 @@ export function registerRoomSockets(
       });
       broadcastRoomState(mem.roomId);
       if (typeof ack === 'function') ack({ ok: true, bagId });
+    });
+
+    socket.on('luckybag:grab', (payload, ack) => {
+      const mem = store.getMember(socket.id);
+      const bagId = String(payload?.bagId ?? '').trim();
+      const bag = activeLuckyBags.get(bagId);
+      if (!mem || !bag || bag.roomId !== mem.roomId) {
+        if (typeof ack === 'function') {
+          ack({ ok: false, error: 'Lucky Bag has already ended!' });
+        }
+        return;
+      }
+      if (Date.now() > bag.expiresAt || bag.remainingSlots <= 0) {
+        activeLuckyBags.delete(bagId);
+        io.to(mem.roomId).emit('luckybag:ended', { bagId, reason: 'empty' });
+        if (typeof ack === 'function') {
+          ack({ ok: false, error: 'All Lucky Bag slots were claimed!' });
+        }
+        return;
+      }
+      if (bag.grabbers.has(mem.player.id)) {
+        if (typeof ack === 'function') {
+          ack({ ok: false, error: 'You already grabbed from this Lucky Bag!' });
+        }
+        return;
+      }
+
+      let wonCoins: number;
+      if (bag.remainingSlots === 1) {
+        wonCoins = bag.remainingCoins;
+      } else {
+        const avg = bag.remainingCoins / bag.remainingSlots;
+        const minShare = Math.max(10, Math.floor(avg * 0.45));
+        const maxShare = Math.max(
+          minShare,
+          Math.min(
+            bag.remainingCoins - (bag.remainingSlots - 1) * 10,
+            Math.ceil(avg * 1.55),
+          ),
+        );
+        wonCoins =
+          minShare + Math.floor(Math.random() * (maxShare - minShare + 1));
+      }
+
+      bag.grabbers.add(mem.player.id);
+      bag.remainingCoins = Math.max(0, bag.remainingCoins - wonCoins);
+      bag.remainingSlots = Math.max(0, bag.remainingSlots - 1);
+      store.creditCoins(mem.roomId, mem.player.id, wonCoins);
+
+      if (bag.remainingSlots <= 0) {
+        activeLuckyBags.delete(bagId);
+        io.to(mem.roomId).emit('luckybag:ended', { bagId, reason: 'claimed' });
+      } else {
+        io.to(mem.roomId).emit('luckybag:active', {
+          bagId: bag.bagId,
+          roomId: bag.roomId,
+          senderName: bag.senderName,
+          totalCoins: bag.totalCoins,
+          remainingCoins: bag.remainingCoins,
+          slots: bag.totalSlots,
+          remainingSlots: bag.remainingSlots,
+          expiresAt: bag.expiresAt,
+        });
+      }
+
+      io.to(mem.roomId).emit('room:banner', {
+        text: `🧧 ${mem.player.name} grabbed +${wonCoins.toLocaleString()} Coins from ${bag.senderName}'s Lucky Bag!`,
+        colorHex: '#FBBF24',
+      });
+      monitor.record({
+        category: 'WIN',
+        miloId: resolveMiloId(socketToUserId.get(socket.id), mem.player.id.slice(0, 8)),
+        playerName: mem.player.name,
+        broad: store.getRoomTitle(mem.roomId),
+        action: `🧧 Grabbed Lucky Bag (${bag.senderName})`,
+        spentCoins: 0,
+        hasReturn: true,
+        returnCoins: wonCoins,
+        returnLabel: `+${wonCoins.toLocaleString()}c`,
+        beansDelta: 0,
+      });
+      broadcastRoomState(mem.roomId);
+      if (typeof ack === 'function') {
+        ack({ ok: true, wonCoins, remainingSlots: bag.remainingSlots });
+      }
+    });
+
+    socket.on('seat:react', (payload, ack) => {
+      const mem = store.getMember(socket.id);
+      const emoji = String(payload?.emoji ?? '').trim();
+      const allowed = new Set(['😂', '🔥', '👏', '❤️', '🎉']);
+      if (!mem || !allowed.has(emoji)) {
+        if (typeof ack === 'function') ack({ ok: false });
+        return;
+      }
+      io.to(mem.roomId).emit('seat:reaction', {
+        playerId: mem.player.id,
+        playerName: mem.player.name,
+        emoji,
+        ts: Date.now(),
+      });
+      if (typeof ack === 'function') ack({ ok: true });
     });
 
     socket.on('chat:send', (payload) => {

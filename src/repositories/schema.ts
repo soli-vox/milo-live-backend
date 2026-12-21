@@ -23,6 +23,8 @@ export interface UserRecord {
   faceVerifiedAt: number | null;
   level: number;
   frame: string;
+  activeRide: string;
+  ownedItems: string[];
   coins: number;
   beans: number;
   isTrader: boolean;
@@ -71,6 +73,8 @@ export interface RawUserRow {
   face_selfie_url: string | null;
   level: number;
   frame: string;
+  active_ride?: string | null;
+  owned_items?: string | null;
   coins: number;
   beans: number;
   is_trader: number | null;
@@ -122,6 +126,17 @@ export function toUserRecord(row: RawUserRow): UserRecord {
     faceVerifiedAt: row.face_verified_at ?? null,
     level: row.level,
     frame: row.frame,
+    activeRide: row.active_ride ?? '',
+    ownedItems: (() => {
+      try {
+        const arr = JSON.parse(row.owned_items ?? '[]');
+        return Array.isArray(arr)
+          ? arr.map((e) => String(e)).filter((s) => s.length > 0)
+          : [];
+      } catch {
+        return [];
+      }
+    })(),
     coins: row.coins,
     beans: row.beans,
     isTrader: (row.is_trader ?? 0) === 1,
@@ -369,6 +384,8 @@ export function initSchema(db: DatabaseSync): void {
     'ALTER TABLE users ADD COLUMN voice_rate INTEGER NOT NULL DEFAULT 600',
     'ALTER TABLE users ADD COLUMN video_rate INTEGER NOT NULL DEFAULT 1200',
     'ALTER TABLE users ADD COLUMN is_banned INTEGER NOT NULL DEFAULT 0',
+    "ALTER TABLE users ADD COLUMN active_ride TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE users ADD COLUMN owned_items TEXT NOT NULL DEFAULT '[]'",
     'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_milo_id ON users(milo_id)',
   ]) {
     try {

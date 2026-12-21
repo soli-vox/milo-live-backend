@@ -6,6 +6,7 @@ export type MonitorCategory =
   | 'WIN'
   | 'ROOM'
   | 'CALL'
+  | 'SHOP'
   | 'ADMIN';
 
 export interface MonitorEvent {

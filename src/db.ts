@@ -6,6 +6,7 @@ import { BeansExchangeRepository } from './repositories/beansExchangeRepository'
 import { CallRepository } from './repositories/callRepository';
 import { DmRepository } from './repositories/dmRepository';
 import { PaymentRepository } from './repositories/paymentRepository';
+import { ShopRepository } from './repositories/shopRepository';
 import { TraderRepository } from './repositories/traderRepository';
 import {
   backfillMissingMiloIds,
@@ -34,6 +35,7 @@ export class RollerDb {
   public readonly beansExchange: BeansExchangeRepository;
   public readonly dm: DmRepository;
   public readonly calls: CallRepository;
+  public readonly shop: ShopRepository;
   public readonly admin: AdminRepository;
 
   constructor(dbFilePath?: string) {
@@ -55,6 +57,7 @@ export class RollerDb {
     this.beansExchange = new BeansExchangeRepository(this.db, this.wallet);
     this.dm = new DmRepository(this.db, this.wallet);
     this.calls = new CallRepository(this.db, this.wallet, this.dm);
+    this.shop = new ShopRepository(this.db, this.wallet);
     this.admin = new AdminRepository(this.db, this.wallet);
   }
 
