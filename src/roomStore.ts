@@ -143,11 +143,11 @@ export class RoomStore {
     level: number,
   ): void {
     const dbUser = this.db.getUserById(`host_${id}`);
-    // 2 dummy seated guests (+ Host = 3 occupied seats, leaving 5 empty slots for testing)
+    // 1 dummy seated guest (+ Host = 2 occupied seats) so progressive 2->4->6->8 expansion is easy to test!
     const seatedBotSpecs: Array<[string, string, number, string, number, boolean]> = [
       ['KAI', '#38BDF8', 85, '🇰🇷', 12, true],
-      ['LUNA', '#F43F5E', 60, '🇺🇸', 10, true],
       // Unseated audience players who can be pulled to seats or bet in Roller!
+      ['LUNA', '#F43F5E', 60, '🇺🇸', 10, false],
       ['ZARA', '#D946EF', 0, '🇫🇷', 5, false],
       ['LEO', '#38BDF8', 0, '🇩🇪', 5, false],
       ['MILA', '#F43F5E', 0, '🇧🇷', 6, false],
