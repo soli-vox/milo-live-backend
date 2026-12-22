@@ -77,10 +77,11 @@ export class RoomStore {
   }
 
   private seedDefaultRooms(): void {
+    // 2 Demo Live Streams
     this.createSeedRoom(
       'r1',
-      'Friday Lucky Roller Squad',
-      'Roller Party',
+      'ARIA Live Studio',
+      'Live',
       'ARIA',
       '🇳🇵',
       'English',
@@ -88,17 +89,18 @@ export class RoomStore {
     );
     this.createSeedRoom(
       'r2',
-      'New Friends Welcome!',
-      'New Friends',
+      'NOVA Music Live',
+      'Live',
       'NOVA',
       '🇮🇳',
       'English',
       11,
     );
+    // 2 Demo Parties (2 occupied seats each: Host + 1 demo guest)
     this.createSeedRoom(
       'r3',
-      'Midnight Chill & Gifts',
-      'Chill Chat',
+      'PUKU Roller Party',
+      'Roller Party',
       'PUKU',
       '🇳🇵',
       'Nepali',
@@ -106,30 +108,12 @@ export class RoomStore {
     );
     this.createSeedRoom(
       'r4',
-      'London VIP Roller Table',
-      'Roller Party',
+      'London VIP Party',
+      'Chill Chat',
       'MAISIE',
       '🇬🇧',
       'English',
       14,
-    );
-    this.createSeedRoom(
-      'r5',
-      'Seoul Music & Voice Hangout',
-      'Chill Chat',
-      'JIWOO',
-      '🇰🇷',
-      'Korean',
-      13,
-    );
-    this.createSeedRoom(
-      'r6',
-      'Global Gamers Co-op Lounge',
-      'New Friends',
-      'ALEX',
-      '🇺🇸',
-      'English',
-      18,
     );
   }
 
