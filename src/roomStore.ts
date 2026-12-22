@@ -909,32 +909,44 @@ export class RoomStore {
       this.db.updateWallet(r.id, 0, beansEach, 'gift_received');
     }
 
-    // Updated Splits: Coin Gift (40%B / 0%Pool / 60%Owner), Hot (40%B / 30%Pool / 30%Owner),
-    // Lucky (20%B / 60%Pool / 20%Owner), Luxury (70%B / 30%Owner).
-    // Independent roll per recipient + anti-cold-streak pity floor for much better return chances!
+    // Splits: Coin Gift (40%B / 0%Pool / 60%Owner), Hot (40%B / 40%Pool / 20%Owner),
+    // Lucky (15%B / 75%Pool / 10%Owner), Luxury (70%B / 0%Pool / 30%Owner).
+    // "Miss-Miss-BOOM!" curve: most sends return 0, and every return is ALWAYS >= 1x!
+    // Starter cushion (5,000c) prevents cold-pool clipping for <=5x while 10x/50x require real pool.
     let cashbackCoins = 0;
     let maxMult = 0;
+    const STARTER_POOL_CUSHION = 5000;
     if (!isLuxury && !isCoinGift) {
       const perSpend = cost * qty;
       const poolRate = isLucky ? LUCKY_POOL_FEED_RATE : HOT_POOL_FEED_RATE;
 
       for (let i = 0; i < recipients.length; i++) {
         const poolAfterFeed = this.db.adjustLuckyPool(perSpend * poolRate);
-        const streak = this.luckyMissStreak.get(found.player.id) ?? 0;
-        let mult = this.rollCashbackMultiplier(isLucky, cost);
-        if (isLucky && mult == 0 && streak >= 2 && poolAfterFeed >= perSpend * 0.25) {
-          mult = 0.25; // Anti-cold-streak pity return
+        const rolled = this.rollCashbackMultiplier(isLucky);
+        let mult = rolled;
+        if (mult > 0) {
+          // Enforce strict pool safety: 10x/50x require real accumulated pool;
+          // <=5x may use the bounded starter cushion; never pay a clipped sub-1x dribble.
+          const tiers = [50, 10, 5, 3, 2, 1].filter((t) => t <= mult);
+          mult = 0;
+          for (const tier of tiers) {
+            const needed = Math.floor(perSpend * tier);
+            const available =
+              tier >= 10 ? poolAfterFeed : poolAfterFeed + STARTER_POOL_CUSHION;
+            if (needed > 0 && available >= needed) {
+              mult = tier;
+              break;
+            }
+          }
         }
-        const hit = Math.min(
-          Math.floor(perSpend * mult),
-          Math.floor(poolAfterFeed),
-        );
+        const hit = mult > 0 ? Math.floor(perSpend * mult) : 0;
         if (hit > 0) {
           this.db.adjustLuckyPool(-hit);
           cashbackCoins += hit;
           if (mult > maxMult) maxMult = mult;
           this.luckyMissStreak.set(found.player.id, 0);
         } else if (isLucky) {
+          const streak = this.luckyMissStreak.get(found.player.id) ?? 0;
           this.luckyMissStreak.set(found.player.id, streak + 1);
         }
       }
@@ -967,29 +979,19 @@ export class RoomStore {
     const targetLabel =
       recipients.length > 1 ? `ALL (${recipients.length})` : recipients[0].name;
 
-    if (cashbackCoins > 0) {
-      this.pushMessage(found.room, {
-        senderName: found.player.name,
-        senderLevel: found.player.level,
-        senderColorHex: found.player.colorHex,
-        text: `sent ${qty}× ${params.giftName} and won ${cashbackCoins.toLocaleString()} [COIN]`,
-        coinAmount: cashbackCoins,
-        isGift: true,
-      });
-    } else {
-      this.pushMessage(found.room, {
-        senderName: found.player.name,
-        senderLevel: found.player.level,
-        senderColorHex: found.player.colorHex,
-        text: isCoinGift
-          ? `sent ${cost.toLocaleString()} [COIN] gift to ${targetLabel}`
-          : isLuxury
-          ? `sent ${params.giftName} to ${targetLabel} ${params.giftIcon}`
-          : `sent ${qty}× ${params.giftName} to ${targetLabel} ${params.giftIcon}`,
-        coinAmount: isCoinGift ? cost : undefined,
-        isGift: true,
-      });
-    }
+    // Keep gift return amounts strictly private (never announce return coins in public room chat!)
+    this.pushMessage(found.room, {
+      senderName: found.player.name,
+      senderLevel: found.player.level,
+      senderColorHex: found.player.colorHex,
+      text: isCoinGift
+        ? `sent ${cost.toLocaleString()} [COIN] gift to ${targetLabel}`
+        : isLuxury
+        ? `sent ${params.giftName} to ${targetLabel} ${params.giftIcon}`
+        : `sent ${qty}× ${params.giftName} to ${targetLabel} ${params.giftIcon}`,
+      coinAmount: isCoinGift ? cost : undefined,
+      isGift: true,
+    });
 
     return {
       roomId: found.room.id,
@@ -1012,31 +1014,29 @@ export class RoomStore {
     };
   }
 
-  private rollCashbackMultiplier(isLucky: boolean, unitCost: number): number {
+  /**
+   * "Miss-Miss-BOOM!" >= 1x only return curve (zero sub-1x dribbles).
+   * Hot EV = 38.50% (< 40% pool feed) | Lucky EV = 74.25% (< 75% pool feed).
+   */
+  public rollCashbackMultiplier(isLucky: boolean): number {
     const r = randomInt(0, 1_000_000) / 1_000_000;
     if (!isLucky) {
-      // Hot (30% pool feed): higher hit chance (45%) for frequent small returns
-      if (r < 0.55) return 0;
-      if (r < 0.80) return 0.3;
-      if (r < 0.94) return 0.6;
-      return 1.2;
+      // Hot: 76.9% miss, 13% 1x, 6.5% 2x, 3.0% 3x, 0.5% 5x, 0.1% 10x -> EV 38.50%
+      if (r < 0.769) return 0;
+      if (r < 0.899) return 1.0;
+      if (r < 0.964) return 2.0;
+      if (r < 0.994) return 3.0;
+      if (r < 0.999) return 5.0;
+      return 10.0;
     }
-    if (unitCost >= 80) {
-      if (r < 0.28) return 0;
-      if (r < 0.56) return 0.3;
-      if (r < 0.78) return 0.6;
-      if (r < 0.91) return 1.2;
-      if (r < 0.97) return 2.5;
-      return 5.0;
-    }
-    if (r < 0.25) return 0;
-    if (r < 0.52) return 0.3;
-    if (r < 0.74) return 0.6;
-    if (r < 0.88) return 1.2;
-    if (r < 0.95) return 2.5;
-    if (r < 0.985) return 5.0;
-    if (r < 0.997) return 10.0;
-    return 25.0;
+    // Lucky: 65.8% miss, 16% 1x, 9.5% 2x, 5.0% 3x, 2.95% 5x, 0.7% 10x, 0.05% 50x -> EV 74.25%
+    if (r < 0.658) return 0;
+    if (r < 0.818) return 1.0;
+    if (r < 0.913) return 2.0;
+    if (r < 0.963) return 3.0;
+    if (r < 0.9925) return 5.0;
+    if (r < 0.9995) return 10.0;
+    return 50.0;
   }
 
   public refillCoins(

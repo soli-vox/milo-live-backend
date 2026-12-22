@@ -1,9 +1,9 @@
 export const MAX_SEATS = 8; // Seat 0 = Host, Seats 1..7 = receivers
 export const BEAN_CONVERSION_RATE = 0.4; // 1 coin -> 0.40 beans (Hot)
-export const LUCKY_BEAN_CONVERSION_RATE = 0.2; // 1 coin -> 0.20 beans (Lucky)
+export const LUCKY_BEAN_CONVERSION_RATE = 0.15; // 1 coin -> 0.15 beans (Lucky = 10% real cash cost)
 export const LUXURY_BEAN_CONVERSION_RATE = 0.7; // 1 coin -> 0.70 beans (Luxury)
-export const HOT_POOL_FEED_RATE = 0.3; // 30% -> pool (30% Owner profit)
-export const LUCKY_POOL_FEED_RATE = 0.6; // 60% -> pool (20% Owner profit)
+export const HOT_POOL_FEED_RATE = 0.4; // 40% -> pool (20% Fixed Owner profit)
+export const LUCKY_POOL_FEED_RATE = 0.75; // 75% -> pool (10% Fixed Owner profit)
 export const COINS_PER_100K_NPR = 1500;
 export const BEANS_PER_100K_NPR = 1000;
 export const BIG_WIN_GIFT_THRESHOLD = 1500;

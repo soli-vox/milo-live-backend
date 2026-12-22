@@ -681,12 +681,7 @@ export function registerRoomSockets(
           roomId: result.roomId,
         });
       }
-      if (result.cashbackCoins >= result.flight.quantity * serverGift.cost) {
-        io.to(result.roomId).emit('room:banner', {
-          text: `🍀 ${result.flight.senderName} got +${result.cashbackCoins} Coins Lucky Return!`,
-          colorHex: '#FBBF24',
-        });
-      }
+      // Return coins remain private to the gifter's ack popup & Admin Monitor (never broadcast to room!)
       broadcastRoomState(result.roomId);
       const totalSpent =
         serverGift.cost *
