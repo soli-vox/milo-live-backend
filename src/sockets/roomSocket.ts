@@ -1,8 +1,11 @@
+import { randomInt } from 'node:crypto';
 import { Server } from 'socket.io';
+import { computeWealthLevel, resolveServerGift } from '../config/giftCatalog';
 import { RollerDb } from '../db';
 import { RollerEngineManager } from '../rollerEngine';
 import { RoomStore } from '../roomStore';
 import { ActivityMonitorHub } from '../services/activityMonitor';
+import { NonceGuard, RateLimiter } from '../services/securityGuard';
 
 const ADMIN_SECRET = process.env.ADMIN_SECRET || 'gyanii-admin-2026';
 
@@ -13,7 +16,14 @@ export function registerRoomSockets(
   monitor: ActivityMonitorHub,
 ): void {
   const socketToUserId = new Map<string, string>();
+  const userIdToSocketId = new Map<string, string>();
   const rtcChannels = new Map<string, Set<string>>();
+  const betLimiter = new RateLimiter(15, 5_000);
+  const giftLimiter = new RateLimiter(12, 5_000);
+  const chatLimiter = new RateLimiter(8, 5_000);
+  const grabLimiter = new RateLimiter(5, 5_000);
+  const reactLimiter = new RateLimiter(10, 5_000);
+  const nonceGuard = new NonceGuard(60_000);
   const activeLuckyBags = new Map<
     string,
     {
@@ -103,6 +113,25 @@ export function registerRoomSockets(
     const token = socket.handshake.auth?.token;
     const authUser = typeof token === 'string' ? db.verifyToken(token) : null;
     if (authUser) {
+      if (authUser.isBanned) {
+        socket.emit('auth:banned', {
+          reason: 'This account has been suspended by Milo Live Admin.',
+        });
+        socket.disconnect(true);
+        return;
+      }
+      // Single active game socket per userId to prevent parallel double-spend races
+      const prevSocketId = userIdToSocketId.get(authUser.id);
+      if (prevSocketId && prevSocketId !== socket.id) {
+        const prevSock = io.sockets.sockets.get(prevSocketId);
+        if (prevSock) {
+          prevSock.emit('session:replaced', {
+            reason: 'Signed in from another device or session.',
+          });
+          prevSock.disconnect(true);
+        }
+      }
+      userIdToSocketId.set(authUser.id, socket.id);
       socketToUserId.set(socket.id, authUser.id);
     }
 
@@ -447,6 +476,13 @@ export function registerRoomSockets(
     });
 
     socket.on('luckybag:grab', (payload, ack) => {
+      const actorKey = socketToUserId.get(socket.id) ?? socket.id;
+      if (!grabLimiter.allow(actorKey)) {
+        if (typeof ack === 'function') {
+          ack({ ok: false, error: 'Too many grab attempts.' });
+        }
+        return;
+      }
       const mem = store.getMember(socket.id);
       const bagId = String(payload?.bagId ?? '').trim();
       const bag = activeLuckyBags.get(bagId);
@@ -485,7 +521,7 @@ export function registerRoomSockets(
           ),
         );
         wonCoins =
-          minShare + Math.floor(Math.random() * (maxShare - minShare + 1));
+          maxShare > minShare ? randomInt(minShare, maxShare + 1) : minShare;
       }
 
       bag.grabbers.add(mem.player.id);
@@ -532,6 +568,11 @@ export function registerRoomSockets(
     });
 
     socket.on('seat:react', (payload, ack) => {
+      const actorKey = socketToUserId.get(socket.id) ?? socket.id;
+      if (!reactLimiter.allow(actorKey)) {
+        if (typeof ack === 'function') ack({ ok: false });
+        return;
+      }
       const mem = store.getMember(socket.id);
       const emoji = String(payload?.emoji ?? '').trim();
       const allowed = new Set(['😂', '🔥', '👏', '❤️', '🎉']);
@@ -549,17 +590,81 @@ export function registerRoomSockets(
     });
 
     socket.on('chat:send', (payload) => {
+      const actorKey = socketToUserId.get(socket.id) ?? socket.id;
+      if (!chatLimiter.allow(actorKey)) return;
       const roomId = store.sendChat(socket.id, String(payload?.text ?? ''));
       if (roomId) broadcastRoomState(roomId);
     });
 
     socket.on('gift:send', (payload, ack) => {
+      const actorKey = socketToUserId.get(socket.id) ?? socket.id;
+      if (!giftLimiter.allow(actorKey)) {
+        if (typeof ack === 'function') {
+          ack({ ok: false, error: 'Slow down gifting.' });
+        }
+        return;
+      }
+      const giftNonce =
+        typeof payload?.giftNonce === 'string' ? payload.giftNonce : undefined;
+      if (!nonceGuard.consume(`gift:${actorKey}`, giftNonce)) {
+        if (typeof ack === 'function') {
+          ack({ ok: false, error: 'Duplicate gift request blocked.' });
+        }
+        return;
+      }
+
+      // Authoritative Server Gift Catalog lookup (never trust client unitCost or category!)
+      const rawGiftId = String(payload?.giftId ?? '').trim();
+      const requestedCost = Number(payload?.unitCost ?? 0);
+      const serverGift = resolveServerGift(rawGiftId, requestedCost);
+      if (!serverGift) {
+        if (typeof ack === 'function') {
+          ack({ ok: false, error: 'Invalid gift item.' });
+        }
+        return;
+      }
+      if (
+        rawGiftId !== 'coin_gift' &&
+        Number.isFinite(requestedCost) &&
+        requestedCost > 0 &&
+        requestedCost !== serverGift.cost
+      ) {
+        monitor.record({
+          category: 'ADMIN',
+          miloId: resolveMiloId(socketToUserId.get(socket.id), socket.id.slice(0, 8)),
+          playerName: store.getMember(socket.id)?.player.name ?? 'UNKNOWN',
+          broad: 'Security Guard',
+          action: `🚨 Blocked tampered gift price (${rawGiftId}: client=${requestedCost}, server=${serverGift.cost})`,
+          spentCoins: 0,
+          hasReturn: false,
+          returnCoins: 0,
+          returnLabel: 'MITM BLOCKED',
+          beansDelta: 0,
+        });
+      }
+
+      // Enforce server-side Wealth Level gate for elite Luxury gifts
+      if (serverGift.minWealthLevel > 1) {
+        const uid = socketToUserId.get(socket.id);
+        const dbSender = uid ? db.getUserById(uid) : null;
+        const wLv = dbSender ? computeWealthLevel(dbSender.wealthXp) : 1;
+        if (wLv < serverGift.minWealthLevel) {
+          if (typeof ack === 'function') {
+            ack({
+              ok: false,
+              error: `Requires Wealth Lv.${serverGift.minWealthLevel}+ to send ${serverGift.name}.`,
+            });
+          }
+          return;
+        }
+      }
+
       const result = store.sendGift(socket.id, {
-        giftId: String(payload?.giftId ?? 'gift'),
-        giftIcon: String(payload?.giftIcon ?? '🌹'),
-        giftName: String(payload?.giftName ?? 'Rose'),
-        category: payload?.category ? String(payload.category) : undefined,
-        unitCost: Number(payload?.unitCost ?? 10),
+        giftId: serverGift.id,
+        giftIcon: serverGift.icon,
+        giftName: serverGift.name,
+        category: serverGift.category,
+        unitCost: serverGift.cost,
         quantity: Number(payload?.quantity ?? 1),
         targetIds: Array.isArray(payload?.targetIds) ? payload.targetIds : [],
       });
@@ -576,19 +681,20 @@ export function registerRoomSockets(
           roomId: result.roomId,
         });
       }
-      if (
-        result.cashbackCoins >=
-        result.flight.quantity * Number(payload?.unitCost ?? 10)
-      ) {
+      if (result.cashbackCoins >= result.flight.quantity * serverGift.cost) {
         io.to(result.roomId).emit('room:banner', {
           text: `🍀 ${result.flight.senderName} got +${result.cashbackCoins} Coins Lucky Return!`,
           colorHex: '#FBBF24',
         });
       }
       broadcastRoomState(result.roomId);
-      const unitCost = Number(payload?.unitCost ?? 10);
-      const totalSpent = unitCost * result.flight.quantity * Math.max(1, result.flight.targetIds.length);
-      const totalBeans = Math.round(result.flight.beansEach * Math.max(1, result.flight.targetIds.length));
+      const totalSpent =
+        serverGift.cost *
+        result.flight.quantity *
+        Math.max(1, result.flight.targetIds.length);
+      const totalBeans = Math.round(
+        result.flight.beansEach * Math.max(1, result.flight.targetIds.length),
+      );
       monitor.record({
         category: 'GIFT',
         miloId: resolveMiloId(socketToUserId.get(socket.id), result.flight.senderName),
@@ -617,7 +723,22 @@ export function registerRoomSockets(
 
     socket.on('wallet:refill', (payload) => {
       const roomId = store.refillCoins(socket.id, Number(payload?.amount));
-      if (roomId) broadcastRoomState(roomId);
+      if (roomId) {
+        broadcastRoomState(roomId);
+      } else {
+        monitor.record({
+          category: 'ADMIN',
+          miloId: resolveMiloId(socketToUserId.get(socket.id), socket.id.slice(0, 8)),
+          playerName: store.getMember(socket.id)?.player.name ?? 'UNKNOWN',
+          broad: 'Security Guard',
+          action: '🚨 Blocked unauthorized wallet:refill attempt',
+          spentCoins: 0,
+          hasReturn: false,
+          returnCoins: 0,
+          returnLabel: 'BLOCKED',
+          beansDelta: 0,
+        });
+      }
     });
 
     socket.on('roller:sync', () => {
@@ -628,9 +749,25 @@ export function registerRoomSockets(
     });
 
     socket.on('roller:bet', (payload, ack) => {
+      const actorKey = socketToUserId.get(socket.id) ?? socket.id;
+      if (!betLimiter.allow(actorKey)) {
+        if (typeof ack === 'function') {
+          ack({ ok: false, error: 'Too many bets. Slow down.' });
+        }
+        return;
+      }
+      const betNonce =
+        typeof payload?.betNonce === 'string' ? payload.betNonce : undefined;
+      if (!nonceGuard.consume(`bet:${actorKey}`, betNonce)) {
+        if (typeof ack === 'function') {
+          ack({ ok: false, error: 'Duplicate bet replay blocked.' });
+        }
+        return;
+      }
       const amount = Number(payload?.amount ?? 0);
       const ok = roller.placeBet(socket.id, {
         amount,
+        round: typeof payload?.round === 'number' ? payload.round : undefined,
         basicPick: payload?.basicPick,
         division:
           typeof payload?.division === 'number' ? payload.division : undefined,
@@ -726,6 +863,10 @@ export function registerRoomSockets(
 
     socket.on('disconnect', (reason) => {
       leaveAllRtcChannels(socket.id);
+      const uid = socketToUserId.get(socket.id);
+      if (uid && userIdToSocketId.get(uid) === socket.id) {
+        userIdToSocketId.delete(uid);
+      }
       socketToUserId.delete(socket.id);
       const left = store.leaveRoom(socket.id);
       if (left) {

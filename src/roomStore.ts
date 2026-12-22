@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { RollerDb } from './db';
 import {
   BEAN_CONVERSION_RATE,
@@ -1012,7 +1013,7 @@ export class RoomStore {
   }
 
   private rollCashbackMultiplier(isLucky: boolean, unitCost: number): number {
-    const r = Math.random();
+    const r = randomInt(0, 1_000_000) / 1_000_000;
     if (!isLucky) {
       // Hot (30% pool feed): higher hit chance (45%) for frequent small returns
       if (r < 0.55) return 0;
@@ -1042,6 +1043,7 @@ export class RoomStore {
     socketId: string,
     amount = DEFAULT_STARTING_COINS,
   ): string | null {
+    if (process.env.DISABLE_TEST_REFILL === 'true') return null;
     const found = this.findMember(socketId);
     if (!found) return null;
     // Test refill strictly restricted to authorized tester Milo ID 50422455
@@ -1097,6 +1099,7 @@ export class RoomStore {
     if (typeof coins !== 'number' || !Number.isFinite(coins)) {
       return DEFAULT_STARTING_COINS;
     }
-    return Math.max(50, Math.min(100_000_000, Math.floor(coins)));
+    // Never trust client-supplied startingCoins above DEFAULT_STARTING_COINS for guests
+    return Math.max(0, Math.min(DEFAULT_STARTING_COINS, Math.floor(coins)));
   }
 }

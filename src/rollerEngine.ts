@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { RoomStore } from './roomStore';
 import {
   BasicPick,
@@ -101,6 +102,7 @@ export class RollerEngineManager {
     socketId: string,
     payload: {
       amount: number;
+      round?: number;
       basicPick?: BasicPick;
       division?: number;
       number?: number;
@@ -110,7 +112,16 @@ export class RollerEngineManager {
     if (!member) return false;
 
     const game = this.games.get(member.roomId);
-    if (!game || game.phase !== 'betting') return false;
+    if (!game || game.phase !== 'betting' || game.totalTimeLeft <= 0) {
+      return false;
+    }
+    if (
+      typeof payload.round === 'number' &&
+      Number.isInteger(payload.round) &&
+      payload.round !== game.round
+    ) {
+      return false;
+    }
 
     const rawAmt = Number(payload.amount);
     if (!Number.isFinite(rawAmt)) return false;
@@ -204,9 +215,9 @@ export class RollerEngineManager {
     if (game.phase !== 'betting') return;
 
     const digits: [number, number, number] = [
-      Math.floor(Math.random() * (DIE_MAX + 1)),
-      Math.floor(Math.random() * (DIE_MAX + 1)),
-      Math.floor(Math.random() * (DIE_MAX + 1)),
+      randomInt(0, DIE_MAX + 1),
+      randomInt(0, DIE_MAX + 1),
+      randomInt(0, DIE_MAX + 1),
     ];
     const winningNumber = digits[0] + digits[1] + digits[2];
     const rollStartEpochMs = Date.now();

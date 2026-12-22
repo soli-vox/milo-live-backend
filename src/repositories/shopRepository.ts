@@ -267,8 +267,13 @@ export class ShopRepository {
       };
     }
 
-    // 100% owner margin: deduct Coins, 0 Beans payout
-    this.wallet.updateWallet(userId, -item.priceCoins, 0, `shop_buy:${item.id}`);
+    // 100% owner margin: atomic coin debit (prevents double-spend), 0 Beans payout
+    if (!this.wallet.debitCoinsAtomic(userId, item.priceCoins, `shop_buy:${item.id}`)) {
+      return {
+        ok: false,
+        error: `Need ${item.priceCoins.toLocaleString()} Coins (you have ${user.coins.toLocaleString()}).`,
+      };
+    }
 
     ownedSet.add(item.id);
     const nextOwnedJson = JSON.stringify(Array.from(ownedSet));

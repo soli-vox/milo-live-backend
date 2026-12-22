@@ -1,20 +1,34 @@
-import { NextFunction, Request, Response, Router } from 'express';
+import { timingSafeEqual } from 'node:crypto';
+import { NextFunction, Request, RequestHandler, Response, Router } from 'express';
 import { Server } from 'socket.io';
 import { TraderTierId } from '../config/traderEconomy';
 import { RollerDb } from '../db';
 import { RoomStore } from '../roomStore';
 import { ActivityMonitorHub } from '../services/activityMonitor';
+import { createHttpRateLimit } from '../services/securityGuard';
 
 const ADMIN_SECRET = process.env.ADMIN_SECRET || 'gyanii-admin-2026';
+const adminRateLimit: RequestHandler = createHttpRateLimit(
+  90,
+  60_000,
+  'Admin rate limit exceeded.',
+);
+
+function safeSecretEquals(provided: string, expected: string): boolean {
+  const a = Buffer.from(provided);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
 
 function requireAdminKey(req: Request, res: Response, next: NextFunction): void {
-  const headerKey = String(req.headers['x-admin-key'] ?? '').trim();
-  const queryKey = String(req.query.key ?? '').trim();
-  if (headerKey !== ADMIN_SECRET && queryKey !== ADMIN_SECRET) {
-    res.status(401).json({ ok: false, error: 'Invalid Admin Secret Key.' });
-    return;
-  }
-  next();
+  adminRateLimit(req, res, () => {
+    const headerKey = String(req.headers['x-admin-key'] ?? '').trim();
+    if (!headerKey || !safeSecretEquals(headerKey, ADMIN_SECRET)) {
+      res.status(401).json({ ok: false, error: 'Invalid Admin Secret Key.' });
+      return;
+    }
+    next();
+  });
 }
 
 export function createAdminRouter(

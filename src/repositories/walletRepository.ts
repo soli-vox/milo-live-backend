@@ -94,6 +94,27 @@ export class WalletRepository {
     return this.getUserById(userId);
   }
 
+  /**
+   * Atomic conditional coin debit preventing concurrent double-spend races.
+   * Returns true only if SQLite updated exactly 1 row where coins >= amount.
+   */
+  public debitCoinsAtomic(
+    userId: string,
+    amount: number,
+    reason: string,
+  ): boolean {
+    const safeAmt = Math.trunc(amount);
+    if (!Number.isFinite(safeAmt) || safeAmt <= 0) return false;
+    const res = this.db
+      .prepare(
+        'UPDATE users SET coins = coins - ? WHERE id = ? AND coins >= ?',
+      )
+      .run(safeAmt, userId, safeAmt);
+    if (Number(res.changes) !== 1) return false;
+    this.recordLedger(userId, -safeAmt, 0, reason, Date.now());
+    return true;
+  }
+
   public rechargeByMiloId(
     miloId: string,
     coins: number,

@@ -62,8 +62,10 @@ export class UserRepository {
   }
 
   private signToken(userId: string): string {
+    const now = Date.now();
+    const exp = now + 30 * 24 * 60 * 60 * 1000; // 30-day session expiry
     const payload = Buffer.from(
-      JSON.stringify({ uid: userId, iat: Date.now() }),
+      JSON.stringify({ uid: userId, iat: now, exp }),
     ).toString('base64url');
     const sig = createHmac('sha256', TOKEN_SECRET)
       .update(payload)
@@ -86,9 +88,14 @@ export class UserRepository {
     try {
       const parsed = JSON.parse(
         Buffer.from(payload, 'base64url').toString('utf8'),
-      ) as { uid?: string };
+      ) as { uid?: string; exp?: number };
       if (!parsed.uid) return null;
-      return this.getUserById(parsed.uid);
+      if (typeof parsed.exp === 'number' && Date.now() > parsed.exp) {
+        return null;
+      }
+      const user = this.getUserById(parsed.uid);
+      if (!user || user.isBanned) return null;
+      return user;
     } catch {
       return null;
     }

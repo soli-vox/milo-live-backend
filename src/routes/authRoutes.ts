@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { RollerDb } from '../db';
 import { RoomStore } from '../roomStore';
+import { createHttpRateLimit } from '../services/securityGuard';
 import { buildMePayload } from './mePayload';
 
 const GEO_COUNTRIES: Record<string, { flag: string; dialCode: string }> = {
@@ -48,7 +49,13 @@ export function createAuthRouter(db: RollerDb, store: RoomStore): Router {
     });
   });
 
-  router.post('/auth/register', (req, res) => {
+  const authRateLimit = createHttpRateLimit(
+    15,
+    60_000,
+    'Too many auth attempts. Please wait a minute.',
+  );
+
+  router.post('/auth/register', authRateLimit, (req, res) => {
     try {
       const result = db.register({
         username: String(req.body?.username ?? ''),
@@ -74,7 +81,7 @@ export function createAuthRouter(db: RollerDb, store: RoomStore): Router {
     }
   });
 
-  router.post('/auth/login', (req, res) => {
+  router.post('/auth/login', authRateLimit, (req, res) => {
     try {
       const result = db.login({
         identifier: String(req.body?.identifier ?? ''),
@@ -96,7 +103,7 @@ export function createAuthRouter(db: RollerDb, store: RoomStore): Router {
     }
   });
 
-  router.post('/auth/guest', (req, res) => {
+  router.post('/auth/guest', authRateLimit, (req, res) => {
     const result = db.createGuest({
       username: req.body?.username ? String(req.body.username) : undefined,
       countryFlag: req.body?.countryFlag
