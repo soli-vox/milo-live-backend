@@ -25,9 +25,33 @@ export class UserRepository {
     private readonly wallet: WalletRepository,
   ) {}
 
-  private normalizePhone(raw?: string): string {
+  /**
+   * Canonicalizes any phone input into strict E.164 format (e.g. "+9779852062099")
+   * so "+9779852062099", "9779852062099", "009779852062099", and "9852062099"
+   * (with dialCode "+977") all map to the exact same unique key.
+   */
+  private normalizePhone(raw?: string, dialCode?: string): string {
     if (!raw) return '';
-    return raw.trim().replace(/[\s\-().]/g, '');
+    let cleaned = raw.trim().replace(/[\s\-().]/g, '');
+    if (!cleaned) return '';
+    if (cleaned.startsWith('00')) {
+      cleaned = `+${cleaned.slice(2)}`;
+    }
+    const dialDigits = (dialCode ?? '').replace(/[^0-9]/g, '');
+    if (cleaned.startsWith('+')) {
+      const digits = cleaned.slice(1).replace(/[^0-9]/g, '');
+      return digits.length > 0 ? `+${digits}` : '';
+    }
+    let digits = cleaned.replace(/[^0-9]/g, '');
+    if (!digits) return '';
+    if (dialDigits.length > 0) {
+      if (digits.startsWith(dialDigits) && digits.length >= dialDigits.length + 7) {
+        return `+${digits}`;
+      }
+      digits = digits.replace(/^0+/, '');
+      return `+${dialDigits}${digits}`;
+    }
+    return `+${digits}`;
   }
 
   private isValidPhone(normalized: string): boolean {
@@ -130,7 +154,8 @@ export class UserRepository {
   }): { user: UserRecord; token: string } {
     const username = params.username.trim().toUpperCase().slice(0, 12);
     const rawEmail = (params.email ?? '').trim().toLowerCase();
-    const phone = this.normalizePhone(params.phone);
+    const dialCode = (params.dialCode ?? '+44').trim().slice(0, 8) || '+44';
+    const phone = this.normalizePhone(params.phone, dialCode);
     const password = params.password;
     const rawGender = (params.gender ?? '').trim();
     const gender = (VALID_GENDERS as readonly string[]).includes(rawGender)
@@ -158,12 +183,18 @@ export class UserRepository {
     const id = `usr_${randomBytes(6).toString('hex')}`;
     const storedEmail = hasEmail ? rawEmail : `${id}@phone.milo.local`;
 
-    if (this.db.prepare('SELECT id FROM users WHERE username = ?').get(username)) {
+    if (
+      this.db
+        .prepare('SELECT id FROM users WHERE LOWER(username) = LOWER(?)')
+        .get(username)
+    ) {
       throw new Error('Username is already registered.');
     }
     if (
       hasEmail &&
-      this.db.prepare('SELECT id FROM users WHERE email = ?').get(storedEmail)
+      this.db
+        .prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(?)')
+        .get(storedEmail)
     ) {
       throw new Error('Email is already registered.');
     }
@@ -179,7 +210,6 @@ export class UserRepository {
     const miloId = generateUniqueMiloId(this.db);
     const countryCode =
       (params.countryCode ?? 'GB').trim().toUpperCase().slice(0, 4) || 'GB';
-    const dialCode = (params.dialCode ?? '+44').trim().slice(0, 8) || '+44';
     const now = Date.now();
     this.db
       .prepare(
@@ -215,13 +245,19 @@ export class UserRepository {
   }): { user: UserRecord; token: string } {
     const raw = params.identifier.trim();
     const normPhone = this.normalizePhone(raw);
+    const digitsOnly = raw.replace(/[^0-9]/g, '');
     const row = this.db
       .prepare(
-        "SELECT * FROM users WHERE email = ? OR username = ? OR (phone != '' AND phone = ?) OR milo_id = ?",
+        "SELECT * FROM users WHERE LOWER(email) = LOWER(?) OR LOWER(username) = LOWER(?) OR (phone != '' AND (phone = ? OR (? != '' AND phone LIKE ?))) OR milo_id = ?",
       )
-      .get(raw.toLowerCase(), raw.toUpperCase(), normPhone, raw) as
-      | RawUserRow
-      | undefined;
+      .get(
+        raw.toLowerCase(),
+        raw.toUpperCase(),
+        normPhone,
+        digitsOnly.length >= 7 ? digitsOnly : '',
+        digitsOnly.length >= 7 ? `%${digitsOnly}` : '',
+        raw,
+      ) as RawUserRow | undefined;
 
     if (!row || !this.verifyPassword(params.password, row.password_hash)) {
       throw new Error('Invalid username/email/phone or password.');
@@ -324,7 +360,10 @@ export class UserRepository {
     }
 
     const candidateEmail = (details?.email ?? '').trim().toLowerCase();
-    const candidatePhone = this.normalizePhone(details?.phone);
+    const candidatePhone = this.normalizePhone(
+      details?.phone,
+      row.dial_code ?? undefined,
+    );
     const effectiveEmail =
       candidateEmail.length > 0
         ? candidateEmail

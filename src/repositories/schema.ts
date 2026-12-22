@@ -387,6 +387,9 @@ export function initSchema(db: DatabaseSync): void {
     "ALTER TABLE users ADD COLUMN active_ride TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE users ADD COLUMN owned_items TEXT NOT NULL DEFAULT '[]'",
     'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_milo_id ON users(milo_id)',
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone_unique ON users(phone) WHERE phone != ''",
+    'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_lower ON users(LOWER(username))',
+    'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lower ON users(LOWER(email))',
   ]) {
     try {
       db.exec(stmt);
