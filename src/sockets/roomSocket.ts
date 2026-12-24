@@ -797,6 +797,7 @@ export function registerRoomSockets(
     // ── WebRTC Voice & Video Signaling (Party, Live & 1-on-1 Calls) ──
     socket.on('rtc:join', (payload, ack) => {
       const channelId = String(payload?.channelId ?? '').trim();
+      const playerId = String(payload?.playerId ?? '').trim();
       if (!channelId) {
         if (typeof ack === 'function') ack({ ok: false, peers: [] });
         return;
@@ -806,11 +807,26 @@ export function registerRoomSockets(
       set.add(socket.id);
       rtcChannels.set(channelId, set);
       for (const peerId of existingPeers) {
-        io.to(peerId).emit('rtc:peer-joined', { channelId, peerId: socket.id });
+        io.to(peerId).emit('rtc:peer-joined', {
+          channelId,
+          peerId: socket.id,
+          playerId,
+        });
       }
       if (typeof ack === 'function') {
         ack({ ok: true, selfId: socket.id, peers: existingPeers });
       }
+    });
+
+    // Real-time modulated voice frames (Cartoon, Deep Bass, Robot, KTV, Radio)
+    socket.on('voice:frame', (payload) => {
+      const mem = store.getMember(socket.id);
+      const pcmB64 = typeof payload?.pcmB64 === 'string' ? payload.pcmB64 : '';
+      if (!mem || !pcmB64 || pcmB64.length > 16_000) return;
+      socket.to(mem.roomId).volatile.emit('voice:audio', {
+        playerId: mem.player.id,
+        pcmB64,
+      });
     });
 
     socket.on('rtc:leave', (payload) => {
@@ -825,8 +841,10 @@ export function registerRoomSockets(
     socket.on('rtc:offer', (payload) => {
       const targetId = String(payload?.targetId ?? '');
       if (!targetId) return;
+      const mem = store.getMember(socket.id);
       io.to(targetId).emit('rtc:offer', {
         fromId: socket.id,
+        playerId: mem?.player.id ?? '',
         channelId: String(payload?.channelId ?? ''),
         sdp: payload?.sdp,
         type: payload?.type,
@@ -836,8 +854,10 @@ export function registerRoomSockets(
     socket.on('rtc:answer', (payload) => {
       const targetId = String(payload?.targetId ?? '');
       if (!targetId) return;
+      const mem = store.getMember(socket.id);
       io.to(targetId).emit('rtc:answer', {
         fromId: socket.id,
+        playerId: mem?.player.id ?? '',
         channelId: String(payload?.channelId ?? ''),
         sdp: payload?.sdp,
         type: payload?.type,
