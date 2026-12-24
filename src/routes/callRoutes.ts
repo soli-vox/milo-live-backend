@@ -67,31 +67,6 @@ export function createCallRouter(
       caller: callerPeer,
     });
 
-    // Seeded verified bot creators auto-accept after 1.5s so testers can experience live paid calls!
-    if (receiverId.startsWith('host_r')) {
-      setTimeout(() => {
-        const current = db.calls.getCallSession(created.session.id);
-        if (!current || current.status !== 'ringing') return;
-        const billed = db.calls.billMinute(current.id, true);
-        if (!billed.ok) {
-          const ended = db.calls.endCallSession(current.id, 'missed');
-          hub.emitToUser(me.id, 'call:ended', {
-            callId: current.id,
-            reason: 'insufficient_coins',
-            session: ended,
-          });
-          return;
-        }
-        hub.startCallBilling(billed.session);
-        hub.emitToUser(me.id, 'call:accepted', {
-          session: billed.session,
-          callerCoins: billed.callerCoins,
-          receiverBeans: billed.receiverBeans,
-          lowBalance: billed.lowBalance,
-        });
-      }, 1500);
-    }
-
     res.json({
       ok: true,
       session: created.session,

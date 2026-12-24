@@ -12,7 +12,6 @@ import {
   backfillMissingMiloIds,
   initSchema,
   LedgerEntry,
-  seedBotAccounts,
   UserRecord,
 } from './repositories/schema';
 import { SocialRepository } from './repositories/socialRepository';
@@ -46,7 +45,10 @@ export class RollerDb {
     fs.mkdirSync(path.dirname(resolved), { recursive: true });
     this.db = new DatabaseSync(resolved);
     initSchema(this.db);
-    seedBotAccounts(this.db);
+    // Clean any legacy seeded bot accounts so production only has real users
+    this.db
+      .prepare("DELETE FROM users WHERE id LIKE 'host_r%' OR email LIKE '%.bot'")
+      .run();
     backfillMissingMiloIds(this.db);
 
     this.wallet = new WalletRepository(this.db);

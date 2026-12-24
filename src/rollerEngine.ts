@@ -82,7 +82,6 @@ export class RollerEngineManager {
 
     this.games.set(roomId, game);
     this.startClock(game);
-    this.scheduleBotBets(game);
     return this.toPayload(game);
   }
 
@@ -387,42 +386,6 @@ export class RollerEngineManager {
 
     this.cb.onRoomUpdate(game.roomId);
     this.cb.onStateChange(game.roomId, this.toPayload(game));
-    this.scheduleBotBets(game);
-  }
-
-  private scheduleBotBets(game: LiveRollerRoom): void {
-    const bots = this.store
-      .getRoomPlayers(game.roomId)
-      .filter((p) => p.socketId.startsWith('bot_') && p.coins >= 25);
-    bots.slice(0, 6).forEach((bot, idx) => {
-      setTimeout(() => {
-        if (game.phase !== 'betting') return;
-        const amount = [10, 25, 50][idx % 3];
-        if (!this.store.spendCoins(game.roomId, bot.id, amount)) return;
-        const modeRoll = idx % 3;
-        if (modeRoll === 0) {
-          const picks: BasicPick[] = ['small', 'big', 'odd', 'even'];
-          game.bets.push({
-            playerId: bot.id,
-            amount,
-            basicPick: picks[Math.floor(Math.random() * picks.length)],
-          });
-        } else if (modeRoll === 1) {
-          game.bets.push({
-            playerId: bot.id,
-            amount,
-            division: Math.floor(Math.random() * DIVISIONS),
-          });
-        } else {
-          game.bets.push({
-            playerId: bot.id,
-            amount,
-            number: Math.floor(Math.random() * (MAX_NUMBER + 1)),
-          });
-        }
-        this.cb.onStateChange(game.roomId, this.toPayload(game));
-      }, 1500 + idx * 1100);
-    });
   }
 
   private divisionForNumber(num: number): number | null {

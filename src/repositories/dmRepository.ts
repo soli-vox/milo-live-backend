@@ -112,7 +112,6 @@ export class DmRepository {
       .get(userId) as RawUserRow | undefined;
     if (!row) return null;
     const u = toUserRecord(row);
-    const isSeedBot = u.id.startsWith('host_r');
     return {
       id: u.id,
       miloId: u.miloId,
@@ -125,7 +124,7 @@ export class DmRepository {
       callEnabled: u.callEnabled,
       voiceRate: u.voiceRate,
       videoRate: u.videoRate,
-      isOnline: isSeedBot || (onlineIds?.has(u.id) ?? false),
+      isOnline: onlineIds?.has(u.id) ?? false,
     };
   }
 

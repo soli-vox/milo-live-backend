@@ -167,6 +167,7 @@ export interface RoomSummary {
   vibeTag: string;
   hostName: string;
   hostColorHex: string;
+  hostGender: string;
   countryFlag: string;
   language: string;
   hostLevel: number;

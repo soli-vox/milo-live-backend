@@ -156,7 +156,6 @@ export class CallRepository {
 
     return rows.map((row) => {
       const u = toUserRecord(row);
-      const isSeedBot = u.id.startsWith('host_r');
       return {
         id: u.id,
         miloId: u.miloId,
@@ -169,7 +168,7 @@ export class CallRepository {
         callEnabled: u.callEnabled,
         voiceRate: u.voiceRate,
         videoRate: u.videoRate,
-        isOnline: isSeedBot || (onlineIds?.has(u.id) ?? false),
+        isOnline: onlineIds?.has(u.id) ?? false,
       };
     });
   }

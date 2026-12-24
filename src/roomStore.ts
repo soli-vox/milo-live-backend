@@ -34,6 +34,7 @@ interface LiveRoom {
   id: string;
   title: string;
   vibeTag: string;
+  hostGender: string;
   countryFlag: string;
   language: string;
   hostLevel: number;
@@ -72,141 +73,7 @@ export class RoomStore {
   >();
   private readonly luckyMissStreak = new Map<string, number>();
 
-  constructor(private readonly db: RollerDb) {
-    this.seedDefaultRooms();
-  }
-
-  private seedDefaultRooms(): void {
-    // 2 Demo Live Streams
-    this.createSeedRoom(
-      'r1',
-      'ARIA Live Studio',
-      'Live',
-      'ARIA',
-      '🇳🇵',
-      'English',
-      20,
-    );
-    this.createSeedRoom(
-      'r2',
-      'NOVA Music Live',
-      'Live',
-      'NOVA',
-      '🇮🇳',
-      'English',
-      11,
-    );
-    // 2 Demo Parties (2 occupied seats each: Host + 1 demo guest)
-    this.createSeedRoom(
-      'r3',
-      'PUKU Roller Party',
-      'Roller Party',
-      'PUKU',
-      '🇳🇵',
-      'Nepali',
-      16,
-    );
-    this.createSeedRoom(
-      'r4',
-      'London VIP Party',
-      'Chill Chat',
-      'MAISIE',
-      '🇬🇧',
-      'English',
-      14,
-    );
-  }
-
-  private createSeedRoom(
-    id: string,
-    title: string,
-    vibeTag: string,
-    hostName: string,
-    flag: string,
-    language: string,
-    level: number,
-  ): void {
-    const dbUser = this.db.getUserById(`host_${id}`);
-    // 1 dummy seated guest (+ Host = 2 occupied seats) so progressive 2->4->6->8 expansion is easy to test!
-    const seatedBotSpecs: Array<[string, string, number, string, number, boolean]> = [
-      ['KAI', '#38BDF8', 85, '🇰🇷', 12, true],
-      // Unseated audience players who can be pulled to seats or bet in Roller!
-      ['LUNA', '#F43F5E', 60, '🇺🇸', 10, false],
-      ['ZARA', '#D946EF', 0, '🇫🇷', 5, false],
-      ['LEO', '#38BDF8', 0, '🇩🇪', 5, false],
-      ['MILA', '#F43F5E', 0, '🇧🇷', 6, false],
-    ];
-    const players: ServerPlayer[] = [
-      {
-        id: `host_${id}`,
-        socketId: `bot_${id}`,
-        name: dbUser?.username ?? hostName,
-        colorHex: '#FBBF24',
-        coins: dbUser?.coins ?? 50000,
-        beans: dbUser?.beans ?? 180,
-        isHost: true,
-        isSeated: true,
-        camOn: true,
-        micOn: true,
-        isSpeaking: true,
-        seatOrder: 0,
-        countryFlag: dbUser?.countryFlag ?? flag,
-        level: dbUser?.level ?? level,
-        lastNet: null,
-      },
-    ];
-    seatedBotSpecs.forEach(([bName, bCol, bBeans, bFlag, bLvl, isSeated], idx) => {
-      if (bName === (dbUser?.username ?? hostName)) return;
-      players.push({
-        id: `bot_${id}_${idx + 1}`,
-        socketId: `bot_${id}_${idx + 1}`,
-        name: bName,
-        colorHex: bCol,
-        coins: 50000,
-        beans: bBeans,
-        isHost: false,
-        isSeated,
-        camOn: isSeated,
-        micOn: isSeated,
-        isSpeaking: isSeated && idx === 0,
-        seatOrder: idx + 1,
-        countryFlag: bFlag,
-        level: bLvl,
-        lastNet: null,
-      });
-    });
-
-    const room: LiveRoom = {
-      id,
-      title,
-      vibeTag,
-      countryFlag: dbUser?.countryFlag ?? flag,
-      language: dbUser?.language ?? language,
-      hostLevel: dbUser?.level ?? level,
-      isPersistent: true,
-      isPlayingRoller: true,
-      players,
-      messages: [
-        {
-          id: 1,
-          senderName: dbUser?.username ?? hostName,
-          senderColorHex: '#FBBF24',
-          text: `Welcome to ${title}! Real-time server room is live ✨`,
-          isGift: false,
-          isWin: false,
-          canGiftBigWin: false,
-        },
-      ],
-      msgSeq: 2,
-      seatSeq: players.length,
-      coHostIds: new Set<string>(),
-      bannedUserIds: new Set<string>(),
-      kickedUserIds: new Set<string>(),
-      seatRequests: new Map<string, SeatRequestItem>(),
-      pendingInvites: new Map<string, { invitedBy: string; seatIndex?: number }>(),
-    };
-    this.rooms.set(id, room);
-  }
+  constructor(private readonly db: RollerDb) {}
 
   public getOrderedSeats(room: LiveRoom): ServerPlayer[] {
     const seated = room.players.filter((p) => p.isSeated);
@@ -226,6 +93,7 @@ export class RoomStore {
       vibeTag: room.vibeTag,
       hostName: host?.name ?? 'HOST',
       hostColorHex: host?.colorHex ?? '#FBBF24',
+      hostGender: room.hostGender,
       countryFlag: room.countryFlag,
       language: room.language,
       hostLevel: room.hostLevel,
@@ -554,6 +422,7 @@ export class RoomStore {
       id,
       title: cleanTitle,
       vibeTag: params.vibeTag || 'Roller Party',
+      hostGender: dbUser?.gender ?? '',
       countryFlag: host.countryFlag,
       language: dbUser?.language ?? params.language ?? 'English',
       hostLevel: host.level,
