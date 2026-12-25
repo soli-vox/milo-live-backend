@@ -7,7 +7,7 @@ export const LUCKY_POOL_FEED_RATE = 0.75; // 75% -> pool (10% Fixed Owner profit
 export const COINS_PER_100K_NPR = 1500;
 export const BEANS_PER_100K_NPR = 1000;
 export const BIG_WIN_GIFT_THRESHOLD = 1500;
-export const DEFAULT_STARTING_COINS = 1000;
+export const DEFAULT_STARTING_COINS = 2000;
 export const ELITE_LUXURY_MIN_WEALTH_LEVEL = 6;
 export const ELITE_LUXURY_GIFT_IDS = new Set([
   'castle',

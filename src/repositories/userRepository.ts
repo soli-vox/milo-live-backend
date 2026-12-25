@@ -405,7 +405,7 @@ export class UserRepository {
 
   public claimWelcomeBonus(
     userId: string,
-    details?: { gender?: string; email?: string; phone?: string },
+    details?: { username?: string; gender?: string; email?: string; phone?: string },
   ): {
     claimed: boolean;
     alreadyClaimed?: boolean;
@@ -443,7 +443,26 @@ export class UserRepository {
 
     const nextGender = existingGender || requestedGender;
     if (!(VALID_GENDERS as readonly string[]).includes(nextGender)) {
-      return fail('Please select your gender to claim your 1,000 Coin bonus.');
+      return fail('Please select your gender to claim your 2,000 Gold Coins.');
+    }
+
+    const rawUsername = (details?.username ?? '')
+      .trim()
+      .toUpperCase()
+      .slice(0, 12);
+    let nextUsername = row.username;
+    if (rawUsername.length > 0 && rawUsername !== row.username.toUpperCase()) {
+      if (rawUsername.length < 2) {
+        return fail('Nickname must be at least 2 characters.');
+      }
+      if (
+        this.db
+          .prepare('SELECT id FROM users WHERE LOWER(username) = LOWER(?) AND id != ?')
+          .get(rawUsername, userId)
+      ) {
+        return fail('That nickname is already taken. Please choose another.');
+      }
+      nextUsername = rawUsername;
     }
 
     const candidateEmail = (details?.email ?? '').trim().toLowerCase();
@@ -495,10 +514,10 @@ export class UserRepository {
     this.db
       .prepare(
         `UPDATE users
-         SET gender = ?, email = ?, phone = ?, welcome_bonus_claimed = 1, coins = coins + ?
+         SET username = ?, gender = ?, email = ?, phone = ?, welcome_bonus_claimed = 1, coins = coins + ?
          WHERE id = ?`,
       )
-      .run(nextGender, storedEmail, effectivePhone, bonus, userId);
+      .run(nextUsername, nextGender, storedEmail, effectivePhone, bonus, userId);
 
     this.wallet.recordLedger(userId, bonus, 0, 'welcome_bonus', Date.now());
     return {

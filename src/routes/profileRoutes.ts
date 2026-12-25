@@ -25,6 +25,7 @@ export function createProfileRouter(params: {
     (req: AuthenticatedRequest, res) => {
       const user = req.authUser!;
       const outcome = db.claimWelcomeBonus(user.id, {
+        username: req.body?.username ? String(req.body.username) : undefined,
         gender: req.body?.gender ? String(req.body.gender) : undefined,
         email: req.body?.email ? String(req.body.email) : undefined,
         phone: req.body?.phone ? String(req.body.phone) : undefined,
