@@ -71,6 +71,9 @@ export class RollerDb {
     this.users.login(params);
   public createGuest = (params?: Parameters<UserRepository['createGuest']>[0]) =>
     this.users.createGuest(params);
+  public loginOrRegisterWithGoogle = (
+    params: Parameters<UserRepository['loginOrRegisterWithGoogle']>[0],
+  ) => this.users.loginOrRegisterWithGoogle(params);
   public claimWelcomeBonus = (
     userId: string,
     details?: Parameters<UserRepository['claimWelcomeBonus']>[1],

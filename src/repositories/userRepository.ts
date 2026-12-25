@@ -316,6 +316,93 @@ export class UserRepository {
     return { user: this.getUserById(id)!, token: this.signToken(id) };
   }
 
+  public loginOrRegisterWithGoogle(params: {
+    email: string;
+    displayName?: string;
+    avatarUrl?: string;
+    countryCode?: string;
+    dialCode?: string;
+    countryFlag?: string;
+    language?: string;
+  }): { user: UserRecord; token: string; isNewUser: boolean } {
+    const email = params.email.trim().toLowerCase();
+    if (!this.isRealEmail(email)) {
+      throw new Error('Google account did not return a valid email address.');
+    }
+
+    const existing = this.db
+      .prepare('SELECT * FROM users WHERE LOWER(email) = LOWER(?)')
+      .get(email) as RawUserRow | undefined;
+
+    if (existing) {
+      if (
+        params.avatarUrl &&
+        params.avatarUrl.startsWith('http') &&
+        (!existing.avatar_url || existing.avatar_url.trim() === '')
+      ) {
+        this.db
+          .prepare('UPDATE users SET avatar_url = ? WHERE id = ?')
+          .run(params.avatarUrl.trim().slice(0, 500), existing.id);
+      }
+      const user = this.getUserById(existing.id)!;
+      return { user, token: this.signToken(existing.id), isNewUser: false };
+    }
+
+    const rawName = (params.displayName || email.split('@')[0] || 'MILO')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9_]/g, '')
+      .slice(0, 9);
+    const base = rawName.length >= 2 ? rawName : 'MILO';
+
+    let candidate = base;
+    let guard = 0;
+    while (
+      this.db
+        .prepare('SELECT id FROM users WHERE LOWER(username) = LOWER(?)')
+        .get(candidate) !== undefined
+    ) {
+      guard += 1;
+      candidate = `${base.slice(0, 7)}_${randomBytes(2).toString('hex').toUpperCase()}`;
+      if (guard > 12) break;
+    }
+
+    const id = `ggl_${randomBytes(6).toString('hex')}`;
+    const miloId = generateUniqueMiloId(this.db);
+    const countryCode =
+      (params.countryCode ?? 'GB').trim().toUpperCase().slice(0, 4) || 'GB';
+    const dialCode = (params.dialCode ?? '+44').trim().slice(0, 8) || '+44';
+    const avatarUrl =
+      params.avatarUrl && params.avatarUrl.startsWith('http')
+        ? params.avatarUrl.trim().slice(0, 500)
+        : '';
+    const now = Date.now();
+
+    this.db
+      .prepare(
+        `INSERT INTO users (
+          id, milo_id, username, email, phone, gender, country_code, dial_code,
+          password_hash, country_flag, language, avatar_url, level, frame,
+          coins, beans, last_daily_claim, welcome_bonus_claimed, created_at
+        ) VALUES (?, ?, ?, ?, '', '', ?, ?, ?, ?, ?, ?, 7, 'silver', 0, 0, NULL, 0, ?)`,
+      )
+      .run(
+        id,
+        miloId,
+        candidate,
+        email,
+        countryCode,
+        dialCode,
+        this.hashPassword(randomBytes(24).toString('hex')),
+        params.countryFlag ?? '🇬🇧',
+        params.language ?? 'English',
+        avatarUrl,
+        now,
+      );
+
+    return { user: this.getUserById(id)!, token: this.signToken(id), isNewUser: true };
+  }
+
   public claimWelcomeBonus(
     userId: string,
     details?: { gender?: string; email?: string; phone?: string },

@@ -114,5 +114,131 @@ export function createAuthRouter(db: RollerDb, store: RoomStore): Router {
     res.json({ ok: true, ...result, ...buildMePayload(db, store, result.user) });
   });
 
+  router.post('/auth/google', authRateLimit, async (req, res) => {
+    try {
+      const idToken = String(req.body?.idToken ?? '').trim();
+      const accessToken = String(req.body?.accessToken ?? '').trim();
+      if (!idToken && !accessToken) {
+        res.status(400).json({
+          ok: false,
+          error: 'Missing Google authentication token.',
+        });
+        return;
+      }
+
+      let email = '';
+      let displayName = '';
+      let avatarUrl = '';
+
+      if (idToken) {
+        const verifyRes = await fetch(
+          `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`,
+        );
+        if (!verifyRes.ok) {
+          res.status(401).json({
+            ok: false,
+            error: 'Google sign-in token is invalid or expired. Please try again.',
+          });
+          return;
+        }
+        const info = (await verifyRes.json()) as {
+          email?: string;
+          email_verified?: string | boolean;
+          name?: string;
+          picture?: string;
+          aud?: string;
+        };
+        const expectedClientId = process.env.GOOGLE_CLIENT_ID?.trim();
+        if (expectedClientId && info.aud && info.aud !== expectedClientId) {
+          res.status(401).json({
+            ok: false,
+            error: 'Google token audience mismatch.',
+          });
+          return;
+        }
+        if (
+          info.email_verified !== true &&
+          info.email_verified !== 'true'
+        ) {
+          res.status(401).json({
+            ok: false,
+            error: 'Please use a verified Google email address.',
+          });
+          return;
+        }
+        email = String(info.email ?? '');
+        displayName = String(info.name ?? '');
+        avatarUrl = String(info.picture ?? '');
+      } else {
+        const userInfoRes = await fetch(
+          'https://www.googleapis.com/oauth2/v3/userinfo',
+          {
+            headers: { Authorization: `Bearer ${accessToken}` },
+          },
+        );
+        if (!userInfoRes.ok) {
+          res.status(401).json({
+            ok: false,
+            error: 'Google access token could not be verified. Please try again.',
+          });
+          return;
+        }
+        const info = (await userInfoRes.json()) as {
+          email?: string;
+          email_verified?: boolean;
+          name?: string;
+          picture?: string;
+        };
+        if (info.email_verified === false) {
+          res.status(401).json({
+            ok: false,
+            error: 'Please use a verified Google email address.',
+          });
+          return;
+        }
+        email = String(info.email ?? '');
+        displayName = String(info.name ?? '');
+        avatarUrl = String(info.picture ?? '');
+      }
+
+      const result = db.loginOrRegisterWithGoogle({
+        email,
+        displayName:
+          displayName ||
+          (req.body?.displayName ? String(req.body.displayName) : undefined),
+        avatarUrl:
+          avatarUrl ||
+          (req.body?.avatarUrl ? String(req.body.avatarUrl) : undefined),
+        countryCode: req.body?.countryCode
+          ? String(req.body.countryCode)
+          : undefined,
+        dialCode: req.body?.dialCode ? String(req.body.dialCode) : undefined,
+        countryFlag: req.body?.countryFlag
+          ? String(req.body.countryFlag)
+          : undefined,
+        language: req.body?.language ? String(req.body.language) : undefined,
+      });
+
+      if (result.user.isBanned) {
+        res.status(403).json({
+          ok: false,
+          error: 'This account has been suspended by Milo Live Admin.',
+        });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        ...result,
+        ...buildMePayload(db, store, result.user),
+      });
+    } catch (err) {
+      res.status(400).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Google sign-in failed',
+      });
+    }
+  });
+
   return router;
 }
